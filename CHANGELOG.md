@@ -11,6 +11,8 @@ See [`docs/branches-and-releases.md`](docs/branches-and-releases.md).
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-11-29
+
 ### Fixed
 
 - `install.sh update` run from inside a checkout of the kit no longer treats that checkout as a project.
@@ -753,7 +755,8 @@ agents. A fresh install gives you everything below.
   with no case worse, but did not make small tasks faster. Codex results are partial.
 - Pinning CI actions did not happen reliably from wording alone, so the pre-commit hook enforces it.
 
-[Unreleased]: https://github.com/vikichand/the-agent-kit/compare/v0.10.0...develop
+[Unreleased]: https://github.com/vikichand/the-agent-kit/compare/v0.10.1...develop
+[0.10.1]: https://github.com/vikichand/the-agent-kit/releases/tag/v0.10.1
 [0.10.0]: https://github.com/vikichand/the-agent-kit/releases/tag/v0.10.0
 [0.9.0]: https://github.com/vikichand/the-agent-kit/releases/tag/v0.9.0
 [0.8.0]: https://github.com/vikichand/the-agent-kit/releases/tag/v0.8.0
