@@ -11,6 +11,12 @@ See [`docs/branches-and-releases.md`](docs/branches-and-releases.md).
 
 ## [Unreleased]
 
+### Fixed
+
+- `install.sh update` run from inside a checkout of the kit no longer treats that checkout as a project.
+  Before, it could put the released rules over rules being worked on there. A plain `install.sh` run
+  from the checkout was already safe.
+
 ## [0.10.0] - 2026-11-29
 
 ### Removed
