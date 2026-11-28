@@ -249,10 +249,17 @@ same_dir() {  # $1 $2 -> true when both name the same folder (Windows: git says 
   a=$(cd "$1" 2>/dev/null && pwd -P) && b=$(cd "$2" 2>/dev/null && pwd -P) && [ "$(nat "$a")" = "$(nat "$b")" ]
 }
 
+is_kit_checkout() {  # $1 = a folder -> true when it is a checkout of the kit, told by its files
+  # Not by $KIT alone: update runs the installer from a temp clone, so $KIT is not the checkout it is run in,
+  # and installing there would put the released rules over the ones being worked on.
+  [ -f "$1/install.sh" ] && [ -f "$1/hooks/kit-check.py" ]
+}
+
 project_root() {  # the repo the project half works on: the git repo this runs in, or empty
   # Never outside a git repo (run from your home folder, a plain install would write the rules there), and
   # never the home folder (a dotfiles repo), the share, or the kit's own checkout (the kit is not its own project).
   r=$(git rev-parse --show-toplevel 2>/dev/null) || return 0
+  is_kit_checkout "$r" && return 0
   for x in "$HOME" "$HOME/.the-agent-kit" "$KIT"; do
     same_dir "$r" "$x" && return 0
   done
@@ -824,14 +831,14 @@ register_project() {  # $1 = repo root: add it to the list update works through,
 holds_kit() {  # $1 = a line of the project list -> true when it names a project the kit is installed in
   # The list is a plain file that the session-start check also adds to, so a line is never trusted to be a
   # project: it must be an absolute path, the top of a git repo, holding the kit's own record. Never the
-  # home folder or the share, and never the kit's checkout, told by its files ($KIT is a temp clone here).
+  # home folder or the share, and never the kit's checkout.
   case "$1" in
     /*) : ;;
     [A-Za-z]:[\\/]*) command -v cygpath >/dev/null 2>&1 || return 1 ;;   # a drive path only where there are drives
     *) return 1 ;;
   esac
   [ -f "$1/.agents/the-agent-kit.json" ] && [ ! -L "$1/.agents/the-agent-kit.json" ] || return 1
-  { [ -f "$1/install.sh" ] && [ -f "$1/hooks/kit-check.py" ]; } && return 1
+  is_kit_checkout "$1" && return 1
   ht=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null) && same_dir "$ht" "$1" || return 1
   for x in "$HOME" "$HOME/.the-agent-kit" "$KIT"; do
     same_dir "$1" "$x" && return 1

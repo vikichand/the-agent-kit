@@ -1359,6 +1359,10 @@ if [ -n "$PY" ]; then
   rc=0; o=$(cd "$c/kc" && env HOME="$c" USERPROFILE="$C" AGENT_KIT_APPLY=1 sh "$c/kc/install.sh" </dev/null 2>&1) || rc=$?
   [ -z "$(git -C "$c/kc" status --porcelain)" ] && has 'No project here' "$o" \
     && pass "C2 install from the kit's own checkout writes nothing into it" || bad "C2 install wrote into the kit checkout: $(git -C "$c/kc" status --porcelain | head -5)"
+  # C2b: update runs a downloaded installer from a temp clone, so "the kit's own checkout" cannot mean the
+  # folder the installer sits in: another copy of the installer, run inside a checkout, must leave it alone.
+  run_ "$c/kc" 1
+  [ -z "$(git -C "$c/kc" status --porcelain)" ] && has 'No project here' "$o"     && pass "C2b an installer from elsewhere, run inside a kit checkout, writes nothing into it" || bad "C2b a kit checkout was installed into as a project: $(git -C "$c/kc" status --porcelain | head -5)"
   # The repo keeps its hooks in .git/hooks although the machine sets a global core.hooksPath.
   (cd "$c/proj" && git init -q && git config core.hooksPath .git/hooks) || exit 2
   run_ "$c/proj" 1
