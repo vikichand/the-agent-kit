@@ -481,8 +481,10 @@ def _asked(text, v):
 
 
 _PR_NOUN = r"(?:pull[\s-]*requests?|prs?|mrs?|merge[\s-]*requests?)"
-_PR_CREATE = r"(?:gh\s+pr|az\s+repos\s+pr|glab\s+mr)\s+create\b"
-_PR_MERGE = r"(?:gh\s+pr\s+merge|glab\s+mr\s+(?:merge|accept))\b"
+_PR_CREATE = r"(?:(?:gh\s+pr|az\s+repos\s+pr|glab\s+(?:mr|merge-request))\s+create|gh\s+pr\s+new)\b"
+# Azure completes a pull request through a flag: the free text before it is capped, one line, since this runs on every prompt.
+_PR_MERGE = (r"(?:gh\s+pr\s+merge|glab\s+mr\s+(?:merge|accept)|az\s+repos\s+pr\s+(?:create|update)\b[^\n]{0,200}?"
+             r"(?:--status[\s=]+completed|--auto-complete(?![\s=]+false\b)))\b")
 
 
 def _asked_pr(text):
@@ -618,14 +620,16 @@ def inner_commands(cmd):
 
 def _az_turns_on(rest, flag, on):
     """True when `flag` is given a value in `on`: `--flag v` or `--flag=v`. With `on` None, a bare flag
-    or any value but false counts, since `--auto-complete` alone switches it on."""
+    or any value but false counts, since `--auto-complete` alone switches it on. Azure accepts an
+    unambiguous prefix of a flag (`--stat`), and reads `@file` as the value from a file the guard cannot
+    see: both fail closed."""
     for k, a in enumerate(rest):
         name, eq, val = a.lower().partition("=")
-        if name != flag:
+        if not (len(name) >= 3 and name.startswith("--") and flag.startswith(name)):
             continue
         if not eq:
             val = rest[k + 1].lower() if k + 1 < len(rest) and not rest[k + 1].startswith("-") else ""
-        if (val != "false") if on is None else (val in on):
+        if val.startswith("@") or ((val != "false") if on is None else (val in on)):
             return True
     return False
 
@@ -633,19 +637,25 @@ def _az_turns_on(rest, flag, on):
 def pull_request(verb, rest):
     """(the command's name, the grant it needs) when `verb rest` opens or completes a pull request, else
     None. Scanned for rather than read by position: a global flag's value (`gh --repo o/r`) sits among
-    the operands. glab also takes `-R g/r` between `mr` and its action, so a flag's value is skipped,
-    unless it is one of the words looked for: a bare flag (`--debug create`) must not hide the action."""
-    keep = ("pr", "create", "merge", "repos", "update", "mr", "new", "accept")
+    the operands. glab also takes `-R g/r` between `mr` and its action, but a bare flag (`--debug create`)
+    must not hide the action, and the guard cannot tell the two apart. So az and glab are read twice, with
+    every flag's value skipped and with none skipped, and either reading holds the command."""
     if verb == "gh":
-        ops = [a.lower() for a in rest if not a.startswith("-")]
-    else:
-        ops = [a.lower() for k, a in enumerate(rest) if not a.startswith("-") and not (
-            k and rest[k - 1].startswith("-") and "=" not in rest[k - 1] and a.lower() not in keep)]
+        return _pr_match(verb, rest, [a.lower() for a in rest if not a.startswith("-")])
+    found = [_pr_match(verb, rest, ops) for ops in (
+        [a.lower() for k, a in enumerate(rest) if not a.startswith("-") and not (
+            k and rest[k - 1].startswith("-") and "=" not in rest[k - 1])],
+        [a.lower() for a in rest if not a.startswith("-")])]
+    found = [f for f in found if f]
+    return next((f for f in found if f[1] == "merge"), found[0] if found else None)
+
+
+def _pr_match(verb, rest, ops):
     for k in range(len(ops) - 1):
         word, act = ops[k], ops[k + 1]
-        if verb == "gh" and word == "pr" and act in ("create", "merge"):
-            return "gh pr " + act, "pr" if act == "create" else "merge"
-        if verb == "glab" and word == "mr" and act in ("create", "new", "merge", "accept"):
+        if verb == "gh" and word == "pr" and act in ("create", "new", "merge"):   # `new` is gh's alias for create
+            return "gh pr " + act, "merge" if act == "merge" else "pr"
+        if verb == "glab" and word in ("mr", "merge-request") and act in ("create", "new", "merge", "accept"):
             return "glab mr " + act, "pr" if act in ("create", "new") else "merge"
         if verb == "az" and k and ops[k - 1] == "repos" and word == "pr" and act in ("create", "update"):
             # Auto-complete makes Azure complete the pull request by itself once policies pass: a merge.
