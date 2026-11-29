@@ -842,6 +842,12 @@ DETECTOR_CASES = [
     ("the log says push failed, so push again",     set()),   # a request sharing a sentence with a report
     ("please run gh pr create",                     {"push", "pr"}),
     ("then run git push",                           {"push"}),
+    # "that said" and "make it say" are requests, not reports
+    ("That said, push it",                          {"push"}),
+    ("make it say done, then push",                 {"push"}),
+    ("I can open the pull request",                 set()),
+    ("then use gh pr new and it failed",            set()),
+    ("it says to push with tags, so push it",       set()),   # a report and a request in one sentence
 ]
 
 # Antigravity's PreToolUse contract: {"toolCall": {"name", "args": {"CommandLine"}}, "lastUserInput"} in,

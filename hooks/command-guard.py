@@ -441,9 +441,11 @@ def _vetoed(s, kw):
     if re.search(kw + r"[^\n]{0,60}?\b(?:myself|ourselves|by\s+hand|manually|on\s+my\s+own)\b", s):
         return True
     # A command or instruction the user reports ("the docs say to open a pull request", "it said to run
-    # gh pr new and it failed") is data, like a paste.
-    if re.search(r"\b(?:it|this|that|the\s+(?:logs?|docs?|error|output|message|readme|guide|issue|ticket|comment)|log|docs)"
-                 r"\s+(?:said|says|say|told|tells|suggested|suggests|recommended|recommends|mentioned|mentions)\b"
+    # gh pr new and it failed") is data, like a paste. Not "that said, push it" or "make it say done, then
+    # push": "this" and "that" are no subject, and the bare "say" counts only after a plural one.
+    if re.search(r"\b(?:(?:it|the\s+(?:logs?|docs?|error|output|message|readme|guide|issue|ticket|comment)|log|docs)"
+                 r"\s+(?:said|says|told|tells|suggested|suggests|recommended|recommends|mentioned|mentions)"
+                 r"|(?:the\s+(?:logs|docs)|docs)\s+say)\b"
                  r"[^\n]{0,200}?" + kw, s):
         return True
     if re.search(kw + r"[^\n]{0,80}?\b(?:(?:and|but)\s+it\s+(?:failed|fails|did\s+not\s+work|didn['’]t\s+work)"
