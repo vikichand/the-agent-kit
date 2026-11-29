@@ -519,11 +519,16 @@ def plan_gitignore(pj, action, changes):
     """Claude Code makes its worktrees under .claude/worktrees/; unignored, they can be committed by accident.
     The marker comment is the record (no entry): without it the ignore line is the user's, and stays."""
     rel, p = ".gitignore", pj.p(".gitignore")
-    ls, at = [], None                    # its lines, and where the kit's two lines start
+    ls, at, odd = [], None, None         # its lines, where the kit's two lines start, why it cannot be used
     if not pj.escapes(rel) and os.path.isfile(p):
-        ls = read_bytes(p).splitlines(True)
+        try:
+            ls = read_bytes(p).splitlines(True)
+        except OSError:
+            odd = ".gitignore could not be read: add .claude/worktrees/ to it by hand"
         at = next((i for i in range(len(ls) - 1) if ls[i].rstrip(b"\r\n") == GITIGNORE[0]
                    and ls[i + 1].rstrip(b"\r\n") == GITIGNORE[1]), None)
+    elif not pj.escapes(rel) and os.path.exists(p):
+        odd = ".gitignore is not a file: add .claude/worktrees/ to your ignore rules by hand"
     if action == "uninstall":
         if at is not None:
             rest = b"".join(ls[:at] + ls[at + 2:])
@@ -543,6 +548,8 @@ def plan_gitignore(pj, action, changes):
         return
     if pj.escapes(rel):
         pj.notes.append(".gitignore is a link: add .claude/worktrees/ to it by hand"); return
+    if odd:
+        pj.notes.append(odd); return
     old = read_bytes(p) if os.path.isfile(p) else b""
     nl = b"\r\n" if b"\r\n" in old else b"\n"
     if old and not old.endswith(b"\n"):

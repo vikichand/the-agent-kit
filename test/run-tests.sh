@@ -1538,6 +1538,13 @@ EOF
   cmp -s "$c/g9/.gitignore" "$c/g9.before" && [ "$(grep -c 'added by the-agent-kit' "$c/g9/.gitignore")" = 1 ] && ! has 'gitignore' "$o" \
     && pass "C24 a project that un-ignores the folder after the kit's lines does not get them a second time" \
     || bad "C24 the worktrees lines were added again: $(cat "$c/g9/.gitignore")"
+  # A .gitignore that is a directory: the install goes on, says to add the line by hand, and leaves it alone.
+  gi_new g10; mkdir "$c/g10/.gitignore"; printf 'x\n' > "$c/g10/.gitignore/keep"
+  run_ "$c/g10" 1; o1=$o; rc1=$rc; run_ "$c/g10" 1 uninstall
+  [ "$rc1" = 0 ] && [ "$rc" = 0 ] && has '^  = .gitignore is not a file: add .claude/worktrees/ to your ignore rules by hand' "$o1" \
+    && ! has 'gitignore' "$o" && [ "$(ls -A "$c/g10/.gitignore")" = keep ] && [ "$(cat "$c/g10/.gitignore/keep")" = x ] \
+    && pass "C25 a .gitignore that is a directory is left alone: the install succeeds and says to add the line by hand" \
+    || bad "C25 a directory .gitignore broke the install (rc=$rc1/$rc): $o1 // $o"
   rm -rf "$c"
 else
   bad "no python - install / uninstall / check NOT tested"
