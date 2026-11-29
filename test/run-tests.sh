@@ -1569,6 +1569,13 @@ if [ -n "$PY" ]; then
     && has "Project 1 of 3: $C/p1" "$so" && has "Project 2 of 3: $C/p2" "$so" && ! has '^ *+ add ' "$so" && ! has '^  OK:' "$so" \
     && pass "P8c a compact update is a line a project, and still says why one could not be updated" \
     || bad "P8c compact update wrong (rc=$rc): $(printf '%s' "$so" | tail -12)"
+  # P8e: a downloaded installer that fails (p2 still refuses) leaves no temp clone behind, and the exit code is its.
+  stale "$c/p1"; printf 'old\n' > "$c/.the-agent-kit/.kit-version"; mkdir "$c/tmpd"
+  rc=0; o=$(cd "$c/plain" && env HOME="$c" USERPROFILE="$C" AGENT_KIT_APPLY=1 AGENT_KIT_REPO="$c/src" TMPDIR="$c/tmpd" TMP="$C/tmpd" TEMP="$C/tmpd" \
+    sh "$KIT/install.sh" update </dev/null 2>&1) || rc=$?
+  [ "$rc" != 0 ] && has 'was not brought current' "$o" && [ -z "$(ls -A "$c/tmpd")" ] \
+    && pass "P8e a failed update removes its temp clone and still exits non-zero" \
+    || bad "P8e failed update left its temp clone, or exited 0 (rc=$rc): $(ls -A "$c/tmpd" | tr '\n' ' ')"
   # P9: the eight old names are gone: each is an unknown command, exit 2, with the usage line.
   left=""
   for n in --setup --global --extension --update --update-rules --undo --check --project setup global extension update-rules undo; do

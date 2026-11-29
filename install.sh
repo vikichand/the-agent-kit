@@ -1179,8 +1179,9 @@ update_kit() {  # refresh ~/.the-agent-kit from GitHub, so the clone stays dispo
   # AGENT_KIT_UPDATE tells the downloaded installer to go on to every listed project (update_projects).
   AGENT_KIT_UPDATE=1; export AGENT_KIT_UPDATE
   exec sh -c '
-    sh "$1/install.sh" install || exit $?   # your yes (a terminal, or AGENT_KIT_APPLY=1) carries over: one run, nothing left pending
-    rm -rf "$2"
+    sh "$1/install.sh" install; irc=$?   # your yes (a terminal, or AGENT_KIT_APPLY=1) carries over: one run, nothing left pending
+    rm -rf "$2"   # a failed install too: the clone is never needed again
+    [ "$irc" = 0 ] || exit "$irc"
     rm -f "$3/.update-check"   # cached before this update, it would call an older main "newer" until tomorrow
   ' _ "$tmp/kit" "$tmp" "$share"
 }
