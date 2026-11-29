@@ -1454,6 +1454,70 @@ EOF
     && pass "C14 a project record that stops the project's half leaves the project as it is; the machine is still uninstalled" \
     || bad "C14 a newer project record blocked or broke uninstall (rc=$rc): $(printf '%s' "$o" | tail -6)"
   rm -rf "$c"
+  # C15-C22: Claude Code makes worktrees under .claude/worktrees/, so the project install ignores the folder,
+  # keeping every byte of the project's .gitignore, and uninstall takes out only the two lines it added.
+  c=$(mktemp -d) || exit 2; C=$(wq "$c"); mkdir -p "$c/.claude"
+  pj_() {  # $1 = repo, then install | uninstall and flags -> $o, $rc (the project half, as install.sh runs it)
+    r_=$1; a_=$2; shift 2
+    rc=0; o=$($PY "$(wq "$KIT/setup/project.py")" "$a_" --root "$(wq "$r_")" --kit "$(wq "$KIT")" --kit-time 0 "$@" 2>&1) || rc=$?
+  }
+  gi_new() { mkdir "$c/$1" && (cd "$c/$1" && git init -q) || exit 2; }
+  gi_new g1; run_ "$c/g1" 1
+  [ "$rc" = 0 ] && [ "$(cat "$c/g1/.gitignore")" = "# Claude Code creates worktrees here (added by the-agent-kit)
+.claude/worktrees/" ] && git -C "$c/g1" check-ignore -q .claude/worktrees/x \
+    && pass "C15 install adds .claude/worktrees/ to a fresh repo's .gitignore, and git then ignores it" \
+    || bad "C15 .gitignore not set up (rc=$rc): $(cat "$c/g1/.gitignore" 2>&1)"
+  cp "$c/g1/.gitignore" "$c/g1.before"; pj_ "$c/g1" install --apply
+  cmp -s "$c/g1/.gitignore" "$c/g1.before" && ! has 'gitignore' "$o" \
+    && pass "C16 a second install leaves the .gitignore as it is and says nothing about it" || bad "C16 second install touched .gitignore: $o"
+  run_ "$c/g1" 1 uninstall
+  [ "$rc" = 0 ] && [ ! -e "$c/g1/.gitignore" ] && has 'remove .claude/worktrees/ from .gitignore' "$o" \
+    && pass "C17 uninstall takes the lines out again, and removes the .gitignore the kit created" \
+    || bad "C17 uninstall left the kit's .gitignore (rc=$rc): $(cat "$c/g1/.gitignore" 2>&1)"
+  # Already ignored, by the same line or a broader one: nothing to do and nothing said, through uninstall too.
+  ok=1; for p_ in '.claude/worktrees/' '.claude/'; do
+    rm -rf "$c/g2"; gi_new g2; printf 'node_modules/\n%s\n' "$p_" > "$c/g2/.gitignore"; cp "$c/g2/.gitignore" "$c/g2.before"
+    pj_ "$c/g2" install --apply; has 'gitignore' "$o" && ok=0; cmp -s "$c/g2/.gitignore" "$c/g2.before" || ok=0
+    pj_ "$c/g2" uninstall --apply; has 'gitignore' "$o" && ok=0; cmp -s "$c/g2/.gitignore" "$c/g2.before" || ok=0
+  done
+  [ "$ok" = 1 ] && pass "C18 a .gitignore that already ignores the folder (also as .claude/) is never touched, by install or uninstall" \
+    || bad "C18 an already-ignoring .gitignore changed: $(od -c "$c/g2/.gitignore" | head -3)"
+  # No newline at the end, and CRLF: every byte kept, the lines added in the file's own endings, and taken out again.
+  gi_new g3; printf 'node_modules/' > "$c/g3/.gitignore"; cp "$c/g3/.gitignore" "$c/g3.before"
+  gi_new g4; printf 'a\r\nb\r\n' > "$c/g4/.gitignore"; cp "$c/g4/.gitignore" "$c/g4.before"
+  pj_ "$c/g3" install --apply; pj_ "$c/g4" install --apply
+  [ "$(od -c < "$c/g3/.gitignore" | tr -s ' \n' ' ')" = "$(printf 'node_modules/\n# Claude Code creates worktrees here (added by the-agent-kit)\n.claude/worktrees/\n' | od -c | tr -s ' \n' ' ')" ] \
+    && [ "$(od -c < "$c/g4/.gitignore" | tr -s ' \n' ' ')" = "$(printf 'a\r\nb\r\n# Claude Code creates worktrees here (added by the-agent-kit)\r\n.claude/worktrees/\r\n' | od -c | tr -s ' \n' ' ')" ] \
+    && pass "C19 a .gitignore without a final newline, or with CRLF, keeps its bytes and gets the lines in its own endings" \
+    || bad "C19 .gitignore bytes changed: $(od -c "$c/g3/.gitignore" | head -2) / $(od -c "$c/g4/.gitignore" | head -2)"
+  gi_new g5; printf 'dist/\n' > "$c/g5/.gitignore"; cp "$c/g5/.gitignore" "$c/g5.before"
+  pj_ "$c/g5" install --apply; pj_ "$c/g5" uninstall --apply; pj_ "$c/g4" uninstall --apply
+  cmp -s "$c/g5/.gitignore" "$c/g5.before" && cmp -s "$c/g4/.gitignore" "$c/g4.before" \
+    && pass "C20 install then uninstall leaves an existing .gitignore byte for byte as it was" \
+    || bad "C20 uninstall did not restore .gitignore: $(od -c "$c/g5/.gitignore" | head -3) / $(od -c "$c/g4/.gitignore" | head -3)"
+  # Without the yes, the change is listed and nothing is written.
+  gi_new g6; pj_ "$c/g6" install
+  [ "$rc" = 10 ] && has '^  + add .claude/worktrees/ to .gitignore (Claude Code creates worktrees there; unignored they show as untracked files)' "$o" \
+    && [ ! -e "$c/g6/.gitignore" ] && pass "C21 without the yes the .gitignore change is listed and nothing is written" \
+    || bad "C21 no-consent run wrong (rc=$rc): $(printf '%s' "$o" | grep -i gitignore)"
+  # The marker is the record: a line the user wrote is theirs, kept by uninstall.
+  gi_new g7; pj_ "$c/g7" install --apply; printf '.claude/worktrees/\n' > "$c/g7/.gitignore"; cp "$c/g7/.gitignore" "$c/g7.before"
+  pj_ "$c/g7" uninstall --apply
+  cmp -s "$c/g7/.gitignore" "$c/g7.before" && ! has 'gitignore' "$o" \
+    && pass "C22 a .claude/worktrees/ line without the kit's marker is the user's: uninstall leaves it" || bad "C22 uninstall took a user's line: $o"
+  # A .gitignore that is a link is never written through, on install or uninstall.
+  gi_new g8; printf 'theirs\n' > "$c/vic"
+  if MSYS=winsymlinks:nativestrict ln -s "$c/vic" "$c/g8/.gitignore" 2>/dev/null && [ -L "$c/g8/.gitignore" ]; then
+    pj_ "$c/g8" install --apply; o1=$o
+    printf '# Claude Code creates worktrees here (added by the-agent-kit)\n.claude/worktrees/\n' > "$c/vic"
+    pj_ "$c/g8" uninstall --apply
+    [ -L "$c/g8/.gitignore" ] && has '^  = .gitignore is a link: add .claude/worktrees/ to it by hand' "$o1" \
+      && [ "$(cat "$c/vic")" = "# Claude Code creates worktrees here (added by the-agent-kit)
+.claude/worktrees/" ] && ! has 'gitignore' "$o" \
+      && pass "C23 a .gitignore that is a link is never written through, and the run says to add the line by hand" \
+      || bad "C23 a linked .gitignore was written through: $(cat "$c/vic") [$o1]"
+  else pass "C23 (this platform cannot create symlinks; skipped)"; fi
+  rm -rf "$c"
 else
   bad "no python - install / uninstall / check NOT tested"
 fi
