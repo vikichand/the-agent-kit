@@ -1225,7 +1225,7 @@ holds_kit() {  # $1 = a line of the project list -> true when it names a project
 
 list_projects() {  # $1 = the project this run does itself, or empty: name every other listed project
   # Shown before the one question of the run (setup_machine's, or update_projects' own), so the yes covers it.
-  PLIST="$HOME/.the-agent-kit/.projects"; PKEEP=""; PTODO=""; PGONE=""
+  PLIST="$HOME/.the-agent-kit/.projects"; PKEEP=""; PTODO=""; PGONE=""; UREV=""
   [ -s "$PLIST" ] || return 0
   PKEEP=$(mktemp) && PTODO=$(mktemp) || { PKEEP=""; return 0; }
   while IFS= read -r lp || [ -n "$lp" ]; do
@@ -1265,7 +1265,8 @@ update_projects() {  # after the yes: the list loses its dead lines, then each l
   if [ -n "$PKEEP" ] && { [ -s "$PTODO" ] || [ -n "$PGONE" ]; } && { [ "${ASKED:-}" = 1 ] || confirm; }; then
     cat "$PKEEP" > "$PLIST"
     [ -z "$PGONE" ] || { hr; say "Dropped from the list:$PGONE"; }
-    urev=""; if compact; then urev="$PTODO.rev"; : > "$urev"; fi
+    # No temp file: each project then says its own review line, as the plain view does.
+    UREV=""; if compact; then UREV=$(mktemp 2>/dev/null) || UREV=""; fi
     while IFS= read -r lp; do
       pn=$((${pn:-0} + 1)); ptot=$(grep -c . "$PTODO")
       if ! compact; then
@@ -1274,18 +1275,19 @@ update_projects() {  # after the yes: the list loses its dead lines, then each l
       fi
       # A subshell: the install functions set this run's own variables and can exit, and one project that
       # fails must not stop the rest.
-      ( SEC_ONCE=$urev; SEC_PROJ=$lp; sec_begin "Project $pn of $ptot: $lp"; irc=0
+      ( SEC_ONCE=$UREV; SEC_PROJ=$lp; sec_begin "Project $pn of $ptot: $lp"; irc=0
         if grep -q 'universal rules live in your global' "$lp/AGENTS.md" 2>/dev/null; then install_extension "$lp" || irc=$?
         else install_project "$lp" || irc=$?; fi
         sec_end "Project $pn of $ptot: $lp" done
         exit "$irc" ) </dev/null \
         || { uprc=1; say "  ! $lp was not brought current (named above): run install.sh inside it to see why"; }
     done < "$PTODO"
-    if [ -s "$urev" ]; then
-      say "  The rules in AGENTS.md were replaced in $(grep -c . "$urev") project(s) above (each PROJECT-CONFIG block kept, anything else edited outside it replaced): review each with git diff AGENTS.md"
+    if [ -s "$UREV" ]; then
+      say "  The rules in AGENTS.md were replaced in $(grep -c . "$UREV") project(s) above (each PROJECT-CONFIG block kept, anything else edited outside it replaced): review each with git diff AGENTS.md"
+      say "$(sed 's/^/      /' "$UREV")"
     fi
   fi
-  [ -z "$PKEEP" ] || rm -f "$PKEEP" "$PTODO" "$PTODO.rev"
+  [ -z "$PKEEP" ] || rm -f "$PKEEP" "$PTODO" ${UREV:+"$UREV"}
   [ "$uprc" = 0 ]
 }
 
@@ -1314,7 +1316,7 @@ install_all() {  # install.sh [--lean]: the machine, then the project this runs 
     say "To add the kit to a project, run $HOME/.the-agent-kit/install.sh inside it."
   fi
   # update goes on to every other listed project. Not after a no above: nothing was agreed to.
-  if [ -n "$PKEEP" ] && [ "${DECLINED:-}" = 1 ]; then rm -f "$PKEEP" "$PTODO" "$PTODO.rev"
+  if [ -n "$PKEEP" ] && [ "${DECLINED:-}" = 1 ]; then rm -f "$PKEEP" "$PTODO" ${UREV:+"$UREV"}
   elif [ -n "$PKEEP" ]; then [ "$steps" = 3 ] || step 3 4 "Your other projects"; update_projects || prc=1; fi
   # Done means checked: the same doctor as install.sh check, run where the project is.
   step "$steps" "$steps" "Check"

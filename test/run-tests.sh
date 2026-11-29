@@ -1631,14 +1631,16 @@ if [ -n "$PY" ]; then
     && pass "P8a a styled update brings the listed projects current, shows the banner once and counts the projects" \
     || bad "P8a styled update wrong (rc=$rc, banners=$(grep -c 'RULES + GUARDRAILS' "$c/ui.err")): $(sed "s/$(printf '\033')\[[0-9;]*[A-Za-z]//g" "$c/ui.err" | grep -i 'step\|project' | tr '\n' '|')"
   # P8d: two projects whose rules are replaced: the compact view asks for the review once, after them both,
-  # with the count; plain text still says it under each project.
-  stale "$c/p1"; stale "$c/p2"
-  rc=0; (cd "$c/plain" && env HOME="$c" USERPROFILE="$C" AGENT_KIT_APPLY=1 AGENT_KIT_UI=1 COLUMNS=100 AGENT_KIT_REPO="$c/src" \
+  # with the count and then the projects by name; plain text still says it under each project. The scratch
+  # file behind it is a fresh temp file, gone after the run.
+  stale "$c/p1"; stale "$c/p2"; mkdir -p "$c/tmp"
+  rc=0; (cd "$c/plain" && env HOME="$c" USERPROFILE="$C" TMPDIR="$c/tmp" AGENT_KIT_APPLY=1 AGENT_KIT_UI=1 COLUMNS=100 AGENT_KIT_REPO="$c/src" \
     sh "$KIT/install.sh" update </dev/null >"$c/ui.out" 2>"$c/ui.err") || rc=$?
   so=$(sed "s/$(printf '\033')\[[0-9;]*[A-Za-z]//g" "$c/ui.out" | tr -s ' \n' ' ')
   stale "$c/p1"; stale "$c/p2"; run_ "$c/plain" 1 update
   [ "$rc" = 0 ] && [ "$(printf '%s' "$so" | grep -o 'with git diff AGENTS.md' | wc -l | tr -d ' ')" = 1 ] \
-    && has 'were replaced in 2 project(s) above' "$so" \
+    && has 'were replaced in 2 project(s) above' "$so" && has "review each with git diff AGENTS.md $C/p1 $C/p2" "$so" \
+    && [ -z "$(ls -A "$c/tmp" | grep '\.rev$')" ] \
     && [ "$(printf '%s\n' "$o" | grep -c 'review with git diff AGENTS.md')" = 2 ] \
     && pass "P8d a compact update over two projects asks for the AGENTS.md review once, with the count; plain text under each" \
     || bad "P8d review line wrong (rc=$rc): compact [$(printf '%s' "$so" | grep -o '.\{60\}with git diff AGENTS.md')] plain $(printf '%s\n' "$o" | grep -c 'review with git diff AGENTS.md')"
