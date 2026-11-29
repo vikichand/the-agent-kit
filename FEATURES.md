@@ -205,6 +205,8 @@ never updates or installs anything itself. `install.sh check` lists what is miss
   one stalled unattended runs, and the agent is expected to judge dependencies and secrets itself.
   Ordinary work is deliberately untouched: file/folder creation, builds, tests, and dev servers never prompt.
   **`git commit`, `git push`, and `gh pr create` are gated by the command-guard, not a static `ask` rule**
+  (so are the Azure DevOps and GitLab commands that open or complete a pull request: `az repos pr create`,
+  `az repos pr update --status completed` or with auto-complete on, `glab mr create`, `glab mr merge`)
   (they were removed from the ask list): a `UserPromptSubmit` hook records which git-writes the user's *own*
   message authorized that turn, and the guard emits `allow` for exactly those, `deny` otherwise - so the agent
   never writes to git on its own, "commit this" is not permission to push, and the grant resets every message.
@@ -242,7 +244,7 @@ never updates or installs anything itself. `install.sh check` lists what is miss
   `check` (doctor, with one line on orphaned MCP processes) · `tidy` (list orphaned MCP trees, `--kill` to end them).
   In a terminal it shows the kit's banner and numbered steps, each stage one titled line with a spinner and
   a count; warnings are never folded away and `d` at the question lists every change. Long lines wrap to the
-  window, at most 120 wide. An agent or a pipe gets every line as plain text, and so does an agent's shell
+  window, at most 120 wide, never inside a word. An agent or a pipe gets every line as plain text, and so does an agent's shell
   on a terminal (`AGENT_KIT_UI=full` for every line in colour, `=0` for plain, `NO_COLOR`).
   Install, update and uninstall each end with a check. The older names (`--setup`, `--update`, `--update-rules`,
   `--undo`, `--extension`, `--global`, `--check`, `--project`, `--tidy`) are gone and stop with the usage line. Never overwrites;

@@ -11,6 +11,30 @@ See [`docs/branches-and-releases.md`](docs/branches-and-releases.md).
 
 ## [Unreleased]
 
+### Added
+
+- **The guard holds Azure DevOps and GitLab pull requests like GitHub's.** An agent could open or
+  complete a pull request with `az` or `glab` without being asked. Now `az repos pr create` and
+  `glab mr create` need you to have asked for a pull request that turn, and `glab mr merge`,
+  `az repos pr update --status completed` and anything that turns on Azure's auto-complete need you
+  to have asked for a merge. "Run glab mr create" in your message counts as asking, as
+  "run gh pr create" does.
+- **A project install ignores `.claude/worktrees/`.** Claude Code creates its worktrees in that
+  folder, and unignored they show up as untracked files. When nothing ignores it yet, `install` adds
+  the line to the project's `.gitignore` under a comment that names the kit. `uninstall` takes the
+  two lines out again. An ignore line you wrote yourself is left alone, and a `.gitignore` that is a
+  link is never written through. `update` does this in every listed project, so expect a one-line
+  `.gitignore` change in each to commit.
+
+### Fixed
+
+- **`check` no longer fails because an agent ran it.** When Codex or Antigravity ran
+  `install.sh check` (or an install, which ends with the check), the guard's self-test picked up
+  their session marker and reported "command-guard did not ask about an unrequested 'git push'",
+  exit 1. The self-test now always tests the guard as a person's session.
+- `update` removes its temporary clone when the install it hands over to fails. It used to leave
+  the clone behind.
+
 ### Changed
 
 - **A terminal now shows one line a stage.** `install`, `update` and `check` used to print every line
@@ -30,6 +54,11 @@ See [`docs/branches-and-releases.md`](docs/branches-and-releases.md).
 - In that view a line wider than the window, or than 120 characters, wraps at a space and continues
   under its text. A command that a `NOTE` from the check suggests goes on a line of its own,
   unbroken, so it can be copied. Plain text and `AGENT_KIT_UI=full` are never wrapped.
+- A word is never split by that wrapping: one longer than the window, such as a long path, gets a
+  line to itself. When a stage's title and counts do not fit on one line, the counts go below it.
+- In that view `update` names your other projects in one plain sentence, says so in one line when
+  there is no project where you ran it, and tells you once, after the last project, to review the
+  replaced rules with `git diff AGENTS.md`.
 - `uninstall` still lists every item it will remove.
 
 ## [0.11.0] - 2026-11-29

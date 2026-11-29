@@ -163,6 +163,10 @@ kit's own checkout, it sets up the machine only):
 
 Every run, the first one or a later one, brings the project to the kit you are installing from. It
 takes out what the old kit wrote and the new one no longer ships, then writes the new kit's files.
+It also adds `.claude/worktrees/` to the project's `.gitignore` when nothing ignores that folder yet,
+under a comment that names the kit: Claude Code creates its worktrees there, and unignored they show
+up as untracked files. `uninstall` takes those two lines out again and leaves an ignore line you
+wrote yourself alone.
 `.agents/the-agent-kit.json`, committed with the project, records each file the kit wrote and a
 fingerprint of it:
 - **The kit's own files** (the rules, skills, launcher) are replaced, even if edited, and nothing you
@@ -332,7 +336,8 @@ keep the short view honest:
 A line wider than the window (or than 120 characters) is broken at a space and continued under its
 text. A command that a `NOTE` from the check suggests is put on a line of its own and not broken, so
 it can be copied. Any other long line breaks at a space, which can fall inside a path that has one.
-A stage's own title line is not wrapped.
+A word is never split: one longer than the window (a long path, a link) gets a line to itself. When
+a stage's title and its counts do not fit on one line, the counts go on the line below.
 
 An agent, a pipe or a script gets every line as plain text with no colour and no banner, because
 agents read that text. That holds when an agent's tool gives its shell a terminal: a Claude Code,
@@ -858,8 +863,11 @@ unchanged, and a value you set yourself is kept); the command guard carries
 field), so a guard that crashes, times out or cannot start blocks the command instead of letting it through
 (`check` tells you when Python is missing; fix that from your own terminal, the agent cannot). To opt out
 of a field the kit sets on its hook, set it to the value you want: an install never overwrites a value, only
-adds a missing one. It refuses `git push`, `gh pr create` and `gh pr merge` *unless your own message
-that turn asked for it* (a one-time, turn-scoped grant, below), and denies `--no-verify`/force, setting
+adds a missing one. It refuses `git push`, opening a pull request and merging one *unless your own
+message that turn asked for it* (a one-time, turn-scoped grant, below). That covers GitHub
+(`gh pr create`, `gh pr merge`), Azure DevOps (`az repos pr create`, and `az repos pr update` when it
+completes the pull request or turns on auto-complete) and GitLab (`glab mr create`, `glab mr merge`).
+It denies `--no-verify`/force, setting
 `core.hooksPath`, and writes to `.git/hooks`, `.git/config`, `.claude/settings.json` and `~/.the-agent-kit`.
 It ships no ask rules. On Codex it sets `approval_policy=on-request` with `approvals_reviewer=auto_review`
 and `sandbox_mode=workspace-write`: what the sandbox refuses goes to Codex's reviewer agent, never to you,
