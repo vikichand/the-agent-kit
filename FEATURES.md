@@ -241,8 +241,9 @@ never updates or installs anything itself. `install.sh check` lists what is miss
   what you changed stays, and the folder stays while a hook you changed still runs the guard from it) ·
   `check` (doctor, with one line on orphaned MCP processes) · `tidy` (list orphaned MCP trees, `--kill` to end them).
   In a terminal it shows the kit's banner and numbered steps, each stage one titled line with a spinner and
-  a count; warnings are never folded away and `d` at the question lists every change. An agent or a pipe gets
-  every line as plain text (`AGENT_KIT_UI=full` for every line in colour, `=0` for plain, `NO_COLOR`).
+  a count; warnings are never folded away and `d` at the question lists every change. Long lines wrap to the
+  window, at most 120 wide. An agent or a pipe gets every line as plain text, and so does an agent's shell
+  on a terminal (`AGENT_KIT_UI=full` for every line in colour, `=0` for plain, `NO_COLOR`).
   Install, update and uninstall each end with a check. The older names (`--setup`, `--update`, `--update-rules`,
   `--undo`, `--extension`, `--global`, `--check`, `--project`, `--tidy`) are gone and stop with the usage line. Never overwrites;
   detects a working Python; writes your settings only after you say yes, with a backup first.

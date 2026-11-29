@@ -330,7 +330,9 @@ keep the short view honest:
 - **A stage that fails prints everything it was holding.**
 
 A line wider than the window (or than 120 characters) is broken at a space and continued under its
-text. A command the check suggests is put on a line of its own and never broken, so it can be copied.
+text. A command that a `NOTE` from the check suggests is put on a line of its own and not broken, so
+it can be copied. Any other long line breaks at a space, which can fall inside a path that has one.
+A stage's own title line is not wrapped.
 
 An agent, a pipe or a script gets every line as plain text with no colour and no banner, because
 agents read that text. That holds when an agent's tool gives its shell a terminal: a Claude Code,
