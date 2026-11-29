@@ -166,7 +166,8 @@ takes out what the old kit wrote and the new one no longer ships, then writes th
 It also adds `.claude/worktrees/` to the project's `.gitignore` when nothing ignores that folder yet,
 under a comment that names the kit: Claude Code creates its worktrees there, and unignored they show
 up as untracked files. `uninstall` takes those two lines out again and leaves an ignore line you
-wrote yourself alone.
+wrote yourself alone. To opt out, delete the two lines: the project's record remembers the kit added
+them once, and later installs leave your `.gitignore` as you left it.
 `.agents/the-agent-kit.json`, committed with the project, records each file the kit wrote and a
 fingerprint of it:
 - **The kit's own files** (the rules, skills, launcher) are replaced, even if edited, and nothing you
@@ -866,7 +867,10 @@ of a field the kit sets on its hook, set it to the value you want: an install ne
 adds a missing one. It refuses `git push`, opening a pull request and merging one *unless your own
 message that turn asked for it* (a one-time, turn-scoped grant, below). That covers GitHub
 (`gh pr create`, `gh pr merge`), Azure DevOps (`az repos pr create`, and `az repos pr update` when it
-completes the pull request or turns on auto-complete) and GitLab (`glab mr create`, `glab mr merge`).
+completes the pull request or turns on auto-complete) and GitLab (`glab mr create`, `glab mr merge`),
+and the same act done through a tool's API command (`gh api`, `glab api`, `az rest`,
+`az devops invoke`). A raw HTTP client such as `curl` is not covered. A statement is not a request:
+"I will open the pull request myself" or "the docs say to open a pull request" grants nothing.
 It denies `--no-verify`/force, setting
 `core.hooksPath`, and writes to `.git/hooks`, `.git/config`, `.claude/settings.json` and `~/.the-agent-kit`.
 It ships no ask rules. On Codex it sets `approval_policy=on-request` with `approvals_reviewer=auto_review`

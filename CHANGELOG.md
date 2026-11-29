@@ -24,13 +24,16 @@ See [`docs/branches-and-releases.md`](docs/branches-and-releases.md).
   value that is itself one of those words, as in `glab mr list --label merge`, is held as well. In
   your own Claude Code session that is one question; Codex, Antigravity and worker sessions are
   refused until you ask for the pull request or merge.
+- The guard also holds a pull request opened or merged through a tool's API command: `gh api`,
+  `glab api`, `az rest` and `az devops invoke`. A raw HTTP client such as `curl` is not covered.
 - A project whose `.gitignore` is a link, a folder or unreadable is told to add the line by hand.
 - **A project install ignores `.claude/worktrees/`.** Claude Code creates its worktrees in that
   folder, and unignored they show up as untracked files. When nothing ignores it yet, `install` adds
   the line to the project's `.gitignore` under a comment that names the kit. `uninstall` takes the
   two lines out again. An ignore line you wrote yourself is left alone, and a `.gitignore` that is a
   link is never written through. `update` does this in every listed project, so expect a one-line
-  `.gitignore` change in each to commit.
+  `.gitignore` change in each to commit. To opt out, delete the two lines: the project's record
+  remembers they were added once, and later installs leave the file alone.
 
 ### Fixed
 
@@ -38,8 +41,12 @@ See [`docs/branches-and-releases.md`](docs/branches-and-releases.md).
   `install.sh check` (or an install, which ends with the check), the guard's self-test picked up
   their session marker and reported "command-guard did not ask about an unrequested 'git push'",
   exit 1. The self-test now always tests the guard as a person's session.
-- `update` removes its temporary clone when the install it hands over to fails. It used to leave
-  the clone behind.
+- `update` removes its temporary clone when the install it hands over to fails or is interrupted.
+  It used to leave the clone behind.
+- **A statement no longer counts as a request.** "I will create the pull request myself", "the docs
+  say to open a pull request" and "I ran gh pr create and it failed" used to let a push or pull
+  request through. They grant nothing now. A report and a request in the same sentence cost one
+  question.
 
 ### Changed
 
