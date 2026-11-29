@@ -622,14 +622,14 @@ def _az_turns_on(rest, flag, on):
     """True when `flag` is given a value in `on`: `--flag v` or `--flag=v`. With `on` None, a bare flag
     or any value but false counts, since `--auto-complete` alone switches it on. Azure accepts an
     unambiguous prefix of a flag (`--stat`), and reads `@file` as the value from a file the guard cannot
-    see: both fail closed."""
+    see: both fail closed, as does a value the shell fills in later (`$S`, `$(cat f)`, a backtick)."""
     for k, a in enumerate(rest):
         name, eq, val = a.lower().partition("=")
         if not (len(name) >= 3 and name.startswith("--") and flag.startswith(name)):
             continue
         if not eq:
             val = rest[k + 1].lower() if k + 1 < len(rest) and not rest[k + 1].startswith("-") else ""
-        if val.startswith("@") or ((val != "false") if on is None else (val in on)):
+        if val.startswith("@") or "$" in val or "`" in val or ((val != "false") if on is None else (val in on)):
             return True
     return False
 
@@ -652,8 +652,9 @@ def pull_request(verb, rest):
     for act in dict.fromkeys(ops[i:]):
         if verb == "gh" and act in ("create", "new", "merge"):   # `new` is gh's alias for create
             found.append(("gh pr " + act, "merge" if act == "merge" else "pr"))
-        elif verb == "glab" and act in ("create", "new", "merge", "accept"):
-            found.append(("glab mr " + act, "pr" if act in ("create", "new") else "merge"))
+        elif verb == "glab" and act in ("create", "new", "for", "merge", "accept"):
+            # `mr for <issue>` is glab's deprecated way to open a merge request for an issue
+            found.append(("glab mr " + act, "pr" if act in ("create", "new", "for") else "merge"))
         elif verb == "az" and act in ("create", "update"):
             # Auto-complete makes Azure complete the pull request by itself once policies pass: a merge.
             done = _az_turns_on(rest, "--auto-complete", None)
