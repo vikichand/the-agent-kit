@@ -322,15 +322,17 @@ keep the short view honest:
 
 - **What needs you is never folded away.** Every line starting `!`, every `WARN` and every `FAIL` is
   printed under its stage's title. So is anything the installer left for you (a hook to merge by hand,
-  a setting you changed and it kept), where the backups are, and the Codex note about trusting a
-  changed hook.
+  a setting you changed and it kept, rules it replaced that you should review), where the backups
+  are, and the Codex note about trusting a changed hook.
 - **You can read every change before you agree.** Answer `d` at the question and it lists them all,
   then asks again. Only `y` is a yes. When there is nobody to ask, or the yes was given in advance
   with `AGENT_KIT_APPLY=1`, the changes to your settings are listed without asking.
 - **A stage that fails prints everything it was holding.**
 
 An agent, a pipe or a script gets every line as plain text with no colour and no banner, because
-agents read that text. To get every line in a terminal too, in colour:
+agents read that text. That holds when an agent's tool gives its shell a terminal: a Claude Code,
+Codex or Antigravity session is recognised and gets the plain text. To get every line in a terminal
+too, in colour:
 
 | What you see with every line shown | Meaning |
 |---|---|

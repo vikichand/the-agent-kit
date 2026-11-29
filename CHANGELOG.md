@@ -25,7 +25,8 @@ See [`docs/branches-and-releases.md`](docs/branches-and-releases.md).
   your settings are listed, as before.
 - `AGENT_KIT_UI=full` gives a terminal every line in colour, which is what 0.11.0 showed.
   `AGENT_KIT_UI=1` now means the short view without a terminal. Agents, pipes and scripts are not
-  affected: without a terminal the output is the same plain text as before, byte for byte.
+  affected: without a terminal the output is the same plain text as before, byte for byte. An agent
+  whose tool gives its shell a terminal (Claude Code, Codex, Antigravity) gets the plain text too.
 - `uninstall` still lists every item it will remove.
 
 ## [0.11.0] - 2026-11-29

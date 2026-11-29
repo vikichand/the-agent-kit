@@ -52,7 +52,12 @@ case "${AGENT_KIT_UI:-}" in
   1) UI=1; COMPACT=1 ;;
   full) UI=1 ;;
   0) ;;
-  *) if [ -t 1 ] && [ "${TERM:-dumb}" != dumb ]; then UI=1; COMPACT=1; if [ -t 2 ]; then UI_SPIN=1; fi; fi ;;
+  *) # Never for an agent's shell, even when its tool gives it a terminal: an agent reads every line. The
+     # markers are the ones the pre-push hook uses (Claude Code, Codex, Antigravity).
+     if [ -t 1 ] && [ "${TERM:-dumb}" != dumb ] \
+        && [ -z "${CLAUDE_CODE_CHILD_SESSION:-}${CODEX_THREAD_ID:-}${ANTIGRAVITY_CONVERSATION_ID:-}" ]; then
+       UI=1; COMPACT=1; if [ -t 2 ]; then UI_SPIN=1; fi
+     fi ;;
 esac
 if [ "${AGENT_KIT_LIB:-0}" = 1 ]; then UI=0; UI_SPIN=0; COMPACT=0; fi   # a sourced function is a part, not a run
 if [ "$UI" = 1 ]; then
@@ -133,6 +138,7 @@ sec_take() {  # $1 = one or more lines said inside a stage: held back, counted, 
       "FAIL:"*) s_fail=$((s_fail + 1)); sh=1 ;;
       *)        case "$pl" in "    "*) sh=$SEC_LAST ;; esac ;;   # the rest of a line that is being shown
     esac
+    case "$pt" in *"by hand"*|*"review with"*) sh=1 ;; esac   # whatever its sign, it asks the reader for something
     SEC_LAST=$sh
     SEC_BUF="$SEC_BUF$pl$NL"
     if [ "$sh" = 1 ]; then SEC_SHOW="$SEC_SHOW  $pl$NL"; fi

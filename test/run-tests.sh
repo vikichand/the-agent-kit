@@ -1669,9 +1669,28 @@ if [ -n "$PY" ]; then
   o=$(AGENT_KIT_UI=1 AGENT_KIT_LIB=1 sh -c '. "$0"; UI=1; COMPACT=1; sec_begin "x"
         say "  = commit-msg already exists in .git/hooks - left untouched (Husky / commitlint / a scanner?). Merge by hand."
         say "  = AGENTS.md already carries the current rules"; say "  = ~/.claude/settings.json: left attribution as it is: you changed it"
+        say "  ~ update the rules in AGENTS.md (your PROJECT-CONFIG block is kept; anything else edited outside it is replaced: review with git diff AGENTS.md)"
+        say "  ~ update .claude/rules/tests.md"
         sec_end "Stage" done' "$KIT/install.sh" 2>/dev/null | strip)
   has 'Merge by hand' "$o" && has 'you changed it' "$o" && ! has 'already carries' "$o" && has '3 unchanged' "$o" \
+    && has 'review with git diff AGENTS.md' "$o" && ! has 'rules/tests.md' "$o" && has '2 updated' "$o" \
     && pass "K8 a left-alone line that leaves you something to do or know is shown; the rest are a count" || bad "K8 left-alone lines wrong: [$o]"
+  # K9: a check that FAILs, plain (a) and compact (b): the same FAIL lines on the screen and the same exit code.
+  for t_ in a b; do (cd "$x/p$t_" && git config core.hooksPath .git/hooks && mkdir -p .git/hooks \
+    && printf '#!/bin/sh\necho some other tool\n' > .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit) || exit 2; done
+  kin_ a "" "" check; prc=$rc; grep -E '^ *FAIL:' "$x/k.out" | nrm a | sed 's/^ *//' > "$x/f.a"
+  kin_ b 1 "" check; strip < "$x/k.out" | nrm b | sed 's/^ *//' > "$x/f.b"
+  [ "$prc" = 1 ] && [ "$rc" = 1 ] && [ -s "$x/f.a" ] && ! grep -Fxvf "$x/f.b" "$x/f.a" | grep -q . && ! grep -q '^OK:' "$x/f.b" \
+    && pass "K9 a failing check in the compact view shows every FAIL line of the plain one and exits 1" \
+    || bad "K9 compact check hid a FAIL or changed the exit code (rc $rc/$prc): $(grep -Fxvf "$x/f.b" "$x/f.a" | head -3)"
+  # K10: uninstall, plain (a) and compact (b): the same exit code and the same files left behind.
+  kin_ a "" 1 uninstall; prc=$rc
+  kin_ b 1 1 uninstall
+  [ "$rc" = "$prc" ] && [ ! -e "$x/kb/.the-agent-kit" ] \
+    && [ "$(cd "$x/ka" && find . | sed 's/bak-agent-kit-[0-9-]*/bak/' | sort)" = "$(cd "$x/kb" && find . | sed 's/bak-agent-kit-[0-9-]*/bak/' | sort)" ] \
+    && [ "$(cd "$x/pa" && find . -path ./.git -prune -o -print | sort)" = "$(cd "$x/pb" && find . -path ./.git -prune -o -print | sort)" ] \
+    && pass "K10 a compact uninstall leaves what a plain one does, with the same exit code" \
+    || bad "K10 compact uninstall differs from plain (rc $rc/$prc): $(cd "$x/kb" && find . -maxdepth 2 | head -8 | tr '\n' ' ')"
   # K5: the question. d lists what was hidden and asks again; in plain text d is only "not yes", as before.
   o=$(printf 'd\ny\n' | AGENT_KIT_UI=1 AGENT_KIT_LIB=1 sh -c '. "$0"; UI=1; COMPACT=1; has_tty() { return 0; }
         sec_begin "plan"; say "  + add one thing"; sec_end "One change" plan; confirm && echo SAID-YES' "$KIT/install.sh" 2>/dev/null | strip)
