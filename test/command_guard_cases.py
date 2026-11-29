@@ -947,6 +947,17 @@ DETECTOR_CASES = [
     ("I can open the pull request",                 set()),
     ("then use gh pr new and it failed",            set()),
     ("it says to push with tags, so push it",       set()),   # a report and a request in one sentence
+    # 2026-11-30 review: a statement stops at the end of its clause, so a request after it still grants
+    ("I'm going to bed so push it",                 {"push"}),
+    ("I can see tests pass so open a PR",           {"push", "pr"}),
+    ("push it, then I'll test it manually",         {"push"}),
+    ("merge it, I'll verify myself",                {"push", "pr", "merge"}),
+    ("open a PR on my own fork",                    {"push", "pr"}),
+    ("it says all checks passed, merge it",         {"push", "pr", "merge"}),
+    ("the output says green, push",                 {"push"}),
+    ("push again, I tried and it failed",           {"push"}),
+    ("run gh pr create again, I ran it and it failed", {"push", "pr"}),
+    ("I will push it on my own",                    set()),
 ]
 
 # Antigravity's PreToolUse contract: {"toolCall": {"name", "args": {"CommandLine"}}, "lastUserInput"} in,

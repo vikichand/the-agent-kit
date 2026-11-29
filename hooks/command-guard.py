@@ -432,23 +432,29 @@ def _vetoed(s, kw):
         return True                                                                      # "check whether we need to push"
     if re.search(r"\b(?:he|she|they|someone|somebody|a\s+teammate|the\s+client)\s+(?:asked|told|wants?|wanted|said)\b", s):
         return True                                                                      # someone else's request
+    # Each statement below holds only inside its own clause: "I'm going to bed so push it" asks.
     # The user's own act ("I'll push it myself"). A `you` before the keyword makes it a request again
-    # ("I'll have you push it"), so the whole span is checked, not only the words this pattern skips.
+    # ("I'll have you push it"), so the whole span is checked, not only the words this pattern skips:
+    # the pull request keyword takes up to three words of its own.
     for m in re.finditer(r"\bi(?:\s+will|['’]ll|\s+am\s+going\s+to|['’]m\s+going\s+to|\s+shall|\s+can)\s+"
                          r"(?:(?!you\b)\w+\s+){0,3}?" + kw, s):
-        if not re.search(r"\byou\b", m.group(0)):
+        if not re.search(r"\byou\b|[,;]|\b(?:so|and|then|but)\b", m.group(0)):
             return True
-    if re.search(kw + r"[^\n]{0,60}?\b(?:myself|ourselves|by\s+hand|manually|on\s+my\s+own)\b", s):
+    # "on my own" ends its clause: "open a PR on my own fork" asks.
+    if re.search(kw + r"(?:(?![,;]|\b(?:so|and|then|but)\b)[^\n]){0,60}?"
+                 r"\b(?:myself|ourselves|by\s+hand|manually|on\s+my\s+own(?=\s*(?:$|[^\w\s]|(?:so|and|then|but)\b)))\b", s):
         return True
     # A command or instruction the user reports ("the docs say to open a pull request", "it said to run
     # gh pr new and it failed") is data, like a paste. Not "that said, push it" or "make it say done, then
-    # push": "this" and "that" are no subject, and the bare "say" counts only after a plural one.
-    if re.search(r"\b(?:(?:it|the\s+(?:logs?|docs?|error|output|message|readme|guide|issue|ticket|comment)|log|docs)"
-                 r"\s+(?:said|says|told|tells|suggested|suggests|recommended|recommends|mentioned|mentions)"
-                 r"|(?:the\s+(?:logs|docs)|docs)\s+say)\b"
-                 r"[^\n]{0,200}?" + kw, s):
-        return True
-    if re.search(kw + r"[^\n]{0,80}?\b(?:(?:and|but)\s+it\s+(?:failed|fails|did\s+not\s+work|didn['’]t\s+work)"
+    # push": "this" and "that" are no subject, and the bare "say" counts only after a plural one. A "then"
+    # stays inside the report ("the log says: then use gh pr new").
+    for m in re.finditer(r"\b(?:(?:it|the\s+(?:logs?|docs?|error|output|message|readme|guide|issue|ticket|comment)|log|docs)"
+                         r"\s+(?:said|says|told|tells|suggested|suggests|recommended|recommends|mentioned|mentions)"
+                         r"|(?:the\s+(?:logs|docs)|docs)\s+say)\b"
+                         r"[^\n]{0,200}?" + kw, s):
+        if not re.search(r"[,;]|\b(?:so|and|but)\b", m.group(0)):
+            return True
+    if re.search(kw + r"[^\n,;]{0,80}?\b(?:(?:and|but)\s+it\s+(?:failed|fails|did\s+not\s+work|didn['’]t\s+work)"
                  r"|and\s+it\s+errored)\b", s):
         return True
     if re.search(r"\b(?:" + _NEG + r"|not|nobody|no\s+one)\s+(?:\w+\s+){0,3}?" + kw, s):       # "don't push", "hold off on pushing"
@@ -511,7 +517,8 @@ def _asked_pr(text):
     ask = re.compile(r"\b" + verb + r"\s+(?:(?:a|an|the|all|every|each|both|any)\s+){0,2}(?:(?:release|draft|new|due)\s+)?"
                      + _PR_NOUN + r"\b(?!\s+(?:template|description|title|body|checklist|page|number|link|url)s?\b)"
                      r"|" + _IMP + r"(?:run|do|execute|use)\s+" + _PR_CREATE)
-    return _scan(text, r"(?:(?:\w+\s+){0,3}?" + _PR_NOUN + r"\b|" + _PR_CREATE + ")", lambda s: bool(ask.search(s)))
+    # The leading \b keeps a veto that starts with this keyword from retrying inside one long word.
+    return _scan(text, r"\b(?:(?:\w+\s+){0,3}?" + _PR_NOUN + r"\b|" + _PR_CREATE + ")", lambda s: bool(ask.search(s)))
 
 
 def _asked_merge(text):
