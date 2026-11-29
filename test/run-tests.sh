@@ -2640,14 +2640,14 @@ else
     i_=0; while [ ! -f "$rt/$f_/done" ] && [ "$i_" -lt 120 ]; do sleep 1; i_=$((i_ + 1)); done
   }
   rt_new t1
-  rt_run t1 'sh "$KITP/install.sh" check'; o=$(rt_txt "$rt/t1/out")
+  rt_run t1 'sh "$KITP/install.sh" check; echo "RC=$?"'; o=$(rt_txt "$rt/t1/out"); t1rc=$(printf '%s\n' "$o" | sed -n 's/^RC=//p')
   grep -q "$esc" "$rt/t1/out" && has 'RULES + GUARDRAILS' "$o" && has 'passed' "$o" && ! has '^  OK:' "$o" \
     && pass "T1 a person's terminal gets the banner and the compact view" \
     || bad "T1 a real terminal did not get the compact view: $(printf '%s\n' "$o" | grep -v '^ *$' | head -12)"
-  rt_run t1 'sh "$KITP/install.sh" check' CODEX_THREAD_ID=x; o=$(rt_txt "$rt/t1/out")
-  ! grep -q "$esc" "$rt/t1/out" && ! has 'RULES + GUARDRAILS' "$o" && has '^  OK:' "$o" \
-    && pass "T2 an agent's shell gets plain text even on a terminal" \
-    || bad "T2 an agent's shell on a terminal was styled: $(printf '%s\n' "$o" | head -8)"
+  rt_run t1 'sh "$KITP/install.sh" check; echo "RC=$?"' CODEX_THREAD_ID=x; o=$(rt_txt "$rt/t1/out")
+  ! grep -q "$esc" "$rt/t1/out" && ! has 'RULES + GUARDRAILS' "$o" && has '^  OK:' "$o" && [ -n "$t1rc" ] && has "^RC=$t1rc" "$o" \
+    && pass "T2 an agent's shell gets plain text even on a terminal, and its check exits as a person's does" \
+    || bad "T2 an agent's shell on a terminal was styled, or its check exited otherwise (person's rc=$t1rc): $(printf '%s\n' "$o" | grep 'RC=\|FAIL' | head -4)"
   rt_new t3
   rt_feed t3 d y | rt_run t3 'sh "$KITP/install.sh" install; echo "RC=$?"; touch "$RTD/done"'; o=$(rt_txt "$rt/t3/out")
   between=$(printf '%s\n' "$o" | awk '/Apply these changes\?/ { n++; next } n == 1' | grep -c '+ add .*command-guard.py' || true)
