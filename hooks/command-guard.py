@@ -643,14 +643,17 @@ def _az_turns_on(rest, flag, on):
     return any(_unknown(v) or ((v != "false") if on is None else (v in on)) for v in _az_values(rest, flag))
 
 
-def _az_values(rest, flag):
+def _az_values(rest, flag, short=None):
     """The values given to an Azure `flag`, lowercased: `--flag v`, `--flag=v`, or a prefix of it of at
-    least three characters. A bare flag gives ""."""
+    least three characters, and with `short` also `-m v` and `-mv`. A bare flag gives ""."""
     out = []
     for k, a in enumerate(rest):
         name, eq, val = a.lower().partition("=")
+        nxt = rest[k + 1].lower() if k + 1 < len(rest) and not rest[k + 1].startswith("-") else ""
         if len(name) >= 3 and name.startswith("--") and flag.startswith(name):
-            out.append(val if eq else rest[k + 1].lower() if k + 1 < len(rest) and not rest[k + 1].startswith("-") else "")
+            out.append(val if eq else nxt)
+        elif short and a.startswith(short):
+            out.append(a[2:].lower() if len(a) > 2 else nxt)
     return out
 
 
@@ -702,9 +705,9 @@ def _api_pull_request(verb, rest):
             return verb + " api (create a " + noun + ")", "pr"
         return None
     if verb == "az" and "rest" in ops:
-        m = (_az_values(rest, "--method") or ["get"])[-1]          # az rest's default method is GET
-        body = _az_values(rest, "--body")
-        for u in _az_values(rest, "--url") + _az_values(rest, "--uri"):
+        m = (_az_values(rest, "--method", "-m") or ["get"])[-1]    # az rest's default method is GET
+        body = _az_values(rest, "--body", "-b")
+        for u in _az_values(rest, "--url", "-u") + _az_values(rest, "--uri"):
             path = u.split("?")[0]
             if (m == "post" or _unknown(m)) and path.endswith("/pullrequests"):
                 return "az rest (create a pull request)", "pr"
