@@ -19,6 +19,10 @@ See [`docs/branches-and-releases.md`](docs/branches-and-releases.md).
   `az repos pr update --status completed` and anything that turns on Azure's auto-complete need you
   to have asked for a merge. "Run glab mr create" in your message counts as asking, as
   "run gh pr create" does.
+- The guard finds the pull request command wherever it sits among the flags, so
+  `gh pr -R owner/repo create` is held too (it was not), and so is `gh pr new`. The price: a flag
+  value that is itself one of those words, as in `glab mr list --label merge`, gets one question.
+- A project whose `.gitignore` is a link, a folder or unreadable is told to add the line by hand.
 - **A project install ignores `.claude/worktrees/`.** Claude Code creates its worktrees in that
   folder, and unignored they show up as untracked files. When nothing ignores it yet, `install` adds
   the line to the project's `.gitignore` under a comment that names the kit. `uninstall` takes the
