@@ -1426,6 +1426,14 @@ uninstall_all() {  # install.sh uninstall: this project's kit files, the machine
   ' _ "$share"
 }
 
+guard_probe() {  # "$@" = the guard's flags, the call on stdin: the guard as it answers a person's session
+  # An agent's marker (Codex or Antigravity running this check) would make the guard hold the probe as a
+  # worker's call, and the check report a failure that is not there. The list is test/command_guard_cases.py's.
+  ( unset CLAUDE_CODE_CHILD_SESSION CODEX_THREAD_ID ANTIGRAVITY_CONVERSATION_ID CLAUDECODE \
+      CLAUDE_CODE_SESSION_ATTENDED CLAUDE_CODE_ENTRYPOINT AGENT_KIT_SHIP
+    $py "$KIT/hooks/command-guard.py" "$@" 2>/dev/null )
+}
+
 doctor() {
   dfail=0
   [ -n "${DOCTOR_QUIET:-}" ] || SEC_NOTES=1   # asked for on its own, the check shows its notes too
@@ -1443,19 +1451,19 @@ doctor() {
     say "           every Bash call until Python 3 is installed and this check passes."
   else
     say "  OK:   python = $py"
-    d=$(printf '%s' '{"tool_input":{"command":"git push"}}'         | $py "$KIT/hooks/command-guard.py" --decision ask 2>/dev/null)
+    d=$(printf '%s' '{"tool_input":{"command":"git push"}}'         | guard_probe --decision ask)
     case "$d" in *'"ask"'*'was not asked for'*)  say "  OK:   command-guard asks about an unrequested 'git push'" ;; *) dfail=1; say "  FAIL: command-guard did not ask about an unrequested 'git push'" ;; esac
-    f=$(printf '%s' '{"tool_input":{"command":"git push --force"}}' | $py "$KIT/hooks/command-guard.py" --decision ask 2>/dev/null)
+    f=$(printf '%s' '{"tool_input":{"command":"git push --force"}}' | guard_probe --decision ask)
     case "$f" in *'"deny"'*) say "  OK:   force-push is denied" ;; *) dfail=1; say "  FAIL: force-push not denied" ;; esac
-    n=$(printf '%s' '{"tool_input":{"command":"git commit -an -m x"}}' | $py "$KIT/hooks/command-guard.py" --decision ask 2>/dev/null)
+    n=$(printf '%s' '{"tool_input":{"command":"git commit -an -m x"}}' | guard_probe --decision ask)
     case "$n" in *'"deny"'*) say "  OK:   bundled --no-verify (git commit -an) is denied" ;; *) dfail=1; say "  FAIL: bundled --no-verify (-an) NOT denied" ;; esac
-    h=$(printf '%s' '{"tool_input":{"command":"git -c core.hooksPath=/x commit -m y"}}' | $py "$KIT/hooks/command-guard.py" --decision ask 2>/dev/null)
+    h=$(printf '%s' '{"tool_input":{"command":"git -c core.hooksPath=/x commit -m y"}}' | guard_probe --decision ask)
     case "$h" in *'"deny"'*) say "  OK:   -c core.hooksPath override is denied" ;; *) dfail=1; say "  FAIL: -c core.hooksPath NOT denied" ;; esac
-    e=$(printf '%s' '{"tool_input":{"command":"nice -n 5 git commit --no-verify -m x"}}' | $py "$KIT/hooks/command-guard.py" --decision ask 2>/dev/null)
+    e=$(printf '%s' '{"tool_input":{"command":"nice -n 5 git commit --no-verify -m x"}}' | guard_probe --decision ask)
     case "$e" in *'"deny"'*) say "  OK:   wrapper-composed --no-verify is denied" ;; *) dfail=1; say "  FAIL: wrapper-composed --no-verify NOT denied" ;; esac
-    g=$(printf '%s' '{"tool_input":{"command":"printf x >> .git/config"}}' | $py "$KIT/hooks/command-guard.py" --decision deny 2>/dev/null)
+    g=$(printf '%s' '{"tool_input":{"command":"printf x >> .git/config"}}' | guard_probe --decision deny)
     case "$g" in *'"deny"'*) say "  OK:   direct .git/config write is flagged" ;; *) dfail=1; say "  FAIL: direct .git/config write NOT flagged" ;; esac
-    a=$(printf '%s' '{"toolCall":{"name":"run_command","args":{"CommandLine":"git push --force"}}}' | $py "$KIT/hooks/command-guard.py" --tool antigravity 2>/dev/null)
+    a=$(printf '%s' '{"toolCall":{"name":"run_command","args":{"CommandLine":"git push --force"}}}' | guard_probe --tool antigravity)
     case "$a" in *'"decision": "deny"'*) say "  OK:   command-guard answers Antigravity (force-push denied)" ;; *) dfail=1; say "  FAIL: command-guard gave Antigravity no decision for a force-push" ;; esac
   fi
   for h in commit-msg pre-commit pre-push; do

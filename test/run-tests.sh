@@ -488,6 +488,20 @@ for h in commit-msg pre-commit pre-push; do cp "$KIT/hooks/$h" ".git/hooks/$h"; 
 d=$(sh "$KIT/install.sh" check 2>&1)
 n=$(printf '%s\n' "$d" | grep -c 'live in')
 [ "$n" -eq 3 ] && pass "D2 all three kit hooks reported live" || bad "D2 expected 3 live hooks, got $n"
+# D3c: Codex or Antigravity running the check itself: the guard's self-tests are a person's session, so a
+# marker in the agent's environment gives the same verdicts and exit code as a check without one.
+dh=$(mktemp -d) || exit 2; DH=$(cygpath -m "$dh" 2>/dev/null || printf '%s' "$dh")
+ck_() { rc=0; o=$(env -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT -u CLAUDE_CODE_CHILD_SESSION -u CLAUDE_CODE_SESSION_ATTENDED \
+  -u CODEX_THREAD_ID -u ANTIGRAVITY_CONVERSATION_ID HOME="$dh" USERPROFILE="$DH" "$@" sh "$KIT/install.sh" check 2>&1) || rc=$?; }
+ck_; prc=$rc; d3c=""
+[ "$prc" = 0 ] || d3c=" (the unmarked check exits $prc)"
+for m_ in CODEX_THREAD_ID=x ANTIGRAVITY_CONVERSATION_ID=x; do
+  ck_ "$m_"
+  has "OK:   command-guard asks about an unrequested 'git push'" "$o" && ! has 'did not ask' "$o" && [ "$rc" = "$prc" ] || d3c="$d3c $m_(rc=$rc)"
+done
+rm -rf "$dh"
+[ -z "$d3c" ] && pass "D3c a check that Codex or Antigravity runs tests the guard as a person's session: same verdicts, same exit code" \
+  || bad "D3c an agent's marker changed the check's guard verdicts:$d3c"
 
 printf '#!/bin/sh\necho some other tool\n' > .git/hooks/pre-commit; chmod +x .git/hooks/pre-commit
 d=$(sh "$KIT/install.sh" check 2>&1)
