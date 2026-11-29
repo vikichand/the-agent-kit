@@ -46,6 +46,7 @@ AG_GLOB = ("code-correctness", "tests")
 # the current kit's a record entry may name; test/shipped_history.py fails a release that forgets one.
 RETIRED_FILES = ("claude/skills/generating-reports/design.md",)   # 0.5.0 moved it to references/
 AG_HOOK_KEY = "the-agent-kit"
+GITIGNORE = (b"# Claude Code creates worktrees here (added by the-agent-kit)", b".claude/worktrees/")
 # hooks.json is committed, and Antigravity runs a hook through `sh -c` on Unix and `cmd /c` on Windows, so
 # the one command tries each interpreter in turn: `py -3` (fastest on Windows), `python3` (Unix, the Store
 # alias), `python` (conda). A later one runs only when the one before it fails to start or crashes, and
@@ -510,7 +511,44 @@ def plan(pj, action, record):
                 data[AG_HOOK_KEY] = pj.ag_entry()
                 changes.append(("~", "bring the command guard in %s to the kit's entry (Antigravity)" % rel))
             entries.append({"kind": "agentry", "path": rel, "key": AG_HOOK_KEY})
+    plan_gitignore(pj, action, changes)
     return changes, entries
+
+
+def plan_gitignore(pj, action, changes):
+    """Claude Code makes its worktrees under .claude/worktrees/; unignored, they can be committed by accident.
+    The marker comment is the record (no entry): without it the ignore line is the user's, and stays."""
+    rel, p = ".gitignore", pj.p(".gitignore")
+    ls, at = [], None                    # its lines, and where the kit's two lines start
+    if not pj.escapes(rel) and os.path.isfile(p):
+        ls = read_bytes(p).splitlines(True)
+        at = next((i for i in range(len(ls) - 1) if ls[i].rstrip(b"\r\n") == GITIGNORE[0]
+                   and ls[i + 1].rstrip(b"\r\n") == GITIGNORE[1]), None)
+    if action == "uninstall":
+        if at is not None:
+            rest = b"".join(ls[:at] + ls[at + 2:])
+            if rest.strip():
+                pj.writes[rel] = rest
+            else:
+                pj.deletes.append(rel)   # nothing of the project's left: the kit created it
+            changes.append(("-", "remove .claude/worktrees/ from .gitignore (the kit added it)"))
+        return
+    if at is not None:                   # added before: a later !.claude/worktrees/ is the project's choice
+        return
+    try:
+        r = subprocess.run(["git", "-C", pj.root, "check-ignore", "-q", "--", ".claude/worktrees/probe"], capture_output=True)
+    except OSError:
+        return                           # no git: nothing to ignore for
+    if r.returncode != 1:                # 0: ignored already, by any ignore file; else git cannot say
+        return
+    if pj.escapes(rel):
+        pj.notes.append(".gitignore is a link: add .claude/worktrees/ to it by hand"); return
+    old = read_bytes(p) if os.path.isfile(p) else b""
+    nl = b"\r\n" if b"\r\n" in old else b"\n"
+    if old and not old.endswith(b"\n"):
+        old += nl
+    pj.writes[rel] = old + nl.join(GITIGNORE) + nl
+    changes.append(("+", "add .claude/worktrees/ to .gitignore (Claude Code creates worktrees there; unignored they show as untracked files)"))
 
 
 def valid(pj, e, allowed):
