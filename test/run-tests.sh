@@ -1567,6 +1567,14 @@ EOF
   gi_cut g11; pj_ "$c/g11" install --apply
   [ "$rc" = 0 ] && [ "$(grep -c 'added by the-agent-kit' "$c/g11/.gitignore")" = 1 ] && gi_key g11 \
     && pass "C30 a record from an older kit (no key) gets the missing lines added, and the key" || bad "C30 older record not handled (rc=$rc): $(cat "$c/g11/.gitignore")"
+  # An older kit added the lines but wrote no key, and the lines are still there: the next install
+  # records them, so deleting them afterwards is still the project's no.
+  $PY -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p,encoding="utf-8")); d.pop("gitignore"); json.dump(d,open(p,"w",encoding="utf-8"))' "$(wq "$c/g11/.agents/the-agent-kit.json")"
+  pj_ "$c/g11" install --apply; gi_key g11; k=$?
+  gi_cut g11; cp "$c/g11/.gitignore" "$c/g11.before"; pj_ "$c/g11" install --apply
+  [ "$rc" = 0 ] && [ "$k" = 0 ] && cmp -s "$c/g11/.gitignore" "$c/g11.before" \
+    && pass "C31 lines an older install added (no key) are recorded, so deleting them later stays deleted" \
+    || bad "C31 the key was not recorded ($k), or the deleted lines came back (rc=$rc): $(cat "$c/g11/.gitignore")"
   rm -rf "$c"
 else
   bad "no python - install / uninstall / check NOT tested"

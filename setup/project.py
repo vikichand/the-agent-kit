@@ -515,6 +515,24 @@ def plan(pj, action, record):
     return changes, entries
 
 
+def kit_lines_at(ls):
+    """Where the kit's two .gitignore lines start among lines `ls`, or None."""
+    return next((i for i in range(len(ls) - 1) if ls[i].rstrip(b"\r\n") == GITIGNORE[0]
+                 and ls[i + 1].rstrip(b"\r\n") == GITIGNORE[1]), None)
+
+
+def gitignore_has_kit_lines(pj):
+    """The kit's lines are in a regular .gitignore: an install added them, perhaps one from before the
+    record kept the key, so the record must say so for a later deletion to count as the project's no."""
+    p = pj.p(".gitignore")
+    if pj.escapes(".gitignore") or not os.path.isfile(p):
+        return False
+    try:
+        return kit_lines_at(read_bytes(p).splitlines(True)) is not None
+    except OSError:
+        return False                     # unreadable: plan_gitignore has already said to add the line by hand
+
+
 def plan_gitignore(pj, action, changes, added_before=False):
     """Claude Code makes its worktrees under .claude/worktrees/; unignored, they can be committed by accident.
     The marker comment is the record (no entry): without it the ignore line is the user's, and stays.
@@ -527,8 +545,7 @@ def plan_gitignore(pj, action, changes, added_before=False):
             ls = read_bytes(p).splitlines(True)
         except OSError:
             odd = ".gitignore could not be read: add .claude/worktrees/ to it by hand"
-        at = next((i for i in range(len(ls) - 1) if ls[i].rstrip(b"\r\n") == GITIGNORE[0]
-                   and ls[i + 1].rstrip(b"\r\n") == GITIGNORE[1]), None)
+        at = kit_lines_at(ls)
     elif not pj.escapes(rel) and os.path.exists(p):
         odd = ".gitignore is not a file: add .claude/worktrees/ to your ignore rules by hand"
     if action == "uninstall":
@@ -708,7 +725,8 @@ def main():
         # takes the lines out (an older kit's reader looks only at entries and kit_time).
         gi = pj.writes.get(".gitignore")
         if action == "install" and ((record or {}).get("gitignore") == "added"
-                                    or (gi is not None and pj.current(".gitignore") == sha(gi))):
+                                    or (gi is not None and pj.current(".gitignore") == sha(gi))
+                                    or gitignore_has_kit_lines(pj)):
             rec["gitignore"] = "added"
         write_atomic(rec_path, (json.dumps(rec, indent=1) + "\n").encode("utf-8"))
     elif os.path.exists(rec_path):
