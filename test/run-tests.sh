@@ -1530,7 +1530,7 @@ if [ -n "$PY" ]; then
   # installer runs twice (update, then the installer it downloads), each project counted on stderr, and
   # the project lines on stdout still the plain ones under their colours.
   stale "$c/p1"; stale "$c/p2"; printf 'old\n' > "$c/.the-agent-kit/.kit-version"
-  rc=0; (cd "$c/plain" && env HOME="$c" USERPROFILE="$C" AGENT_KIT_APPLY=1 AGENT_KIT_UI=1 COLUMNS=100 AGENT_KIT_REPO="$c/src" \
+  rc=0; (cd "$c/plain" && env HOME="$c" USERPROFILE="$C" AGENT_KIT_APPLY=1 AGENT_KIT_UI=full COLUMNS=100 AGENT_KIT_REPO="$c/src" \
     sh "$KIT/install.sh" update </dev/null >"$c/ui.out" 2>"$c/ui.err") || rc=$?
   so=$(sed "s/$(printf '\033')\[[0-9;]*[A-Za-z]//g" "$c/ui.out")
   [ "$rc" = 0 ] && ! grep -q STALE-RULES-MARKER "$c/p1/AGENTS.md" && ! grep -q STALE-RULES-MARKER "$c/p2/AGENTS.md" \
@@ -1547,6 +1547,16 @@ if [ -n "$PY" ]; then
     && has "$C/p2 was not brought current" "$o" \
     && pass "P8b a listed project that cannot be updated is named and the others are still brought current" \
     || bad "P8b one failing project stopped the rest, or was not named (rc=$rc): $(printf '%s' "$o" | grep -i 'not brought\|newer kit')"
+  # P8c: the same failing project in the compact view (what a terminal shows): one line a project, the
+  # reason for the one that failed still on the screen, the other brought current.
+  stale "$c/p1"
+  rc=0; (cd "$c/plain" && env HOME="$c" USERPROFILE="$C" AGENT_KIT_APPLY=1 AGENT_KIT_UI=1 COLUMNS=100 AGENT_KIT_REPO="$c/src" \
+    sh "$KIT/install.sh" update </dev/null >"$c/ui.out" 2>"$c/ui.err") || rc=$?
+  so=$(sed "s/$(printf '\033')\[[0-9;]*[A-Za-z]//g" "$c/ui.out")
+  [ "$rc" != 0 ] && ! grep -q STALE-RULES-MARKER "$c/p1/AGENTS.md" && has 'installed by a newer kit' "$so" && has "$C/p2 was not brought current" "$so" \
+    && has "Project 1 of 3: $C/p1" "$so" && has "Project 2 of 3: $C/p2" "$so" && ! has '^ *+ add ' "$so" && ! has '^  OK:' "$so" \
+    && pass "P8c a compact update is a line a project, and still says why one could not be updated" \
+    || bad "P8c compact update wrong (rc=$rc): $(printf '%s' "$so" | tail -12)"
   # P9: the eight old names are gone: each is an unknown command, exit 2, with the usage line.
   left=""
   for n in --setup --global --extension --update --update-rules --undo --check --project setup global extension update-rules undo; do
@@ -1561,9 +1571,9 @@ fi
 
 # ---------- styled output ----------
 # A person at a terminal gets a banner, step headers, colour and a spinner. An agent, a pipe and this suite
-# get the plain text, unchanged. AGENT_KIT_UI=1 forces the styled mode on without a terminal (no spinner
-# then), so it can be checked here: the styled stdout with its escape codes taken out is the plain stdout,
-# line for line, and everything that is only decoration goes to stderr.
+# get the plain text, unchanged. Two styled views, both forced here without a terminal (no spinner then):
+# AGENT_KIT_UI=full is every line in colour, and its stdout with the escape codes taken out is the plain
+# stdout, line for line; AGENT_KIT_UI=1 is what a terminal shows, one titled line a stage (K1 onwards).
 echo "== styled output =="
 if [ -n "$PY" ]; then
   wq() { cygpath -m "$1" 2>/dev/null || printf '%s' "$1"; }
@@ -1581,7 +1591,7 @@ if [ -n "$PY" ]; then
   ui_ "$x/h1" "" check; prc=$rc; strip < "$x/out" > "$x/plain.out"
   ! grep -q "$esc" "$x/out" && [ ! -s "$x/err" ] \
     && pass "X1 without a terminal the output is plain: no escape code, nothing on stderr" || bad "X1 plain output is decorated: $(head -c 200 "$x/err")"
-  ui_ "$x/h1" 1 check
+  ui_ "$x/h1" full check
   grep -q "$esc" "$x/out" && strip < "$x/out" | cmp -s - "$x/plain.out" && [ "$rc" = "$prc" ] \
     && pass "X2 styled check: with the escape codes taken out, stdout is the plain stdout, and the exit code is the same" \
     || bad "X2 styled check differs from plain (rc $rc/$prc): $(strip < "$x/out" | diff - "$x/plain.out" | head -6)"
@@ -1589,11 +1599,11 @@ if [ -n "$PY" ]; then
     && pass "X3 styled check shows the banner on stderr, and never spins without a terminal" || bad "X3 banner missing, or a spinner ran: $(strip < "$x/err" | head -12)"
   # An install nobody says yes to, in two fresh homes: the same run, plain and styled.
   ui_ "$x/h1" "" install; prc=$rc; sed "s|$x/h1|HOME|g" "$x/out" > "$x/plain.out"
-  ui_ "$x/h2" 1 install
+  ui_ "$x/h2" full install
   strip < "$x/out" | sed "s|$x/h2|HOME|g" | cmp -s - "$x/plain.out" && [ "$rc" = "$prc" ] && grep -q 'Step 1 of' "$x/err" \
     && pass "X4 styled install: stdout is the plain stdout under its colours, the steps are numbered on stderr" \
     || bad "X4 styled install differs from plain (rc $rc/$prc): $(strip < "$x/out" | sed "s|$x/h2|HOME|g" | diff - "$x/plain.out" | head -6)"
-  rc=0; (cd "$x/plain" && env HOME="$x/h2" USERPROFILE="$(wq "$x/h2")" AGENT_KIT_UI=1 NO_COLOR=1 sh "$KIT/install.sh" check </dev/null >"$x/out" 2>"$x/err") || rc=$?
+  rc=0; (cd "$x/plain" && env HOME="$x/h2" USERPROFILE="$(wq "$x/h2")" AGENT_KIT_UI=full NO_COLOR=1 sh "$KIT/install.sh" check </dev/null >"$x/out" 2>"$x/err") || rc=$?
   ! grep -q "$esc" "$x/out" && ! grep -q "$esc" "$x/err" && grep -q 'RULES + GUARDRAILS' "$x/err" \
     && pass "X5 NO_COLOR keeps the layout and drops every escape code" || bad "X5 NO_COLOR still coloured"
   bad_=""
@@ -1615,6 +1625,64 @@ if [ -n "$PY" ]; then
     && ! kill -0 "$(cat "$x/pid")" 2>/dev/null \
     && pass "X8 the spinner draws, stops when a line is printed, and is not left running when the run dies" \
     || bad "X8 spinner life cycle wrong: [$o] rc=$rc frames=$(tr '\r' '\n' < "$x/err" | grep -c working)"
+  # ---- the compact view: what a terminal shows (AGENT_KIT_UI=1 stands in for one) ----
+  # Each stage is one titled line with a count. It is a view and nothing else, so the same install is run
+  # plain (a) and compact (b) into two fresh homes and projects, and what lands on disk is compared.
+  for t in a b; do mkdir -p "$x/k$t/.claude" "$x/k$t/.codex" "$x/p$t" && (cd "$x/p$t" && git init -q) || exit 2; done
+  kin_() {  # $1 = a | b, $2 = AGENT_KIT_UI ("" = plain), $3 = AGENT_KIT_APPLY, then the arguments -> $x/k.out, $rc
+    t_=$1; u_=$2; a_=$3; shift 3
+    rc=0; (cd "$x/p$t_" && env HOME="$x/k$t_" USERPROFILE="$(wq "$x/k$t_")" AGENT_KIT_APPLY="$a_" COLUMNS=100 ${u_:+AGENT_KIT_UI=$u_} \
+      sh "$KIT/install.sh" "$@" </dev/null >"$x/k.out" 2>"$x/k.err") || rc=$?
+  }
+  nrm() { sed "s|$(wq "$x")/[kp]$1|D|g; s|$x/[kp]$1|D|g"; }   # $1 = a | b: the run's own paths, made the same
+  tree_() { (cd "$1" && find . -path ./.git -prune -o -type f -print | sort | while IFS= read -r f; do printf '%s %s\n' "$(cksum < "$f")" "$f"; done); }
+  kin_ b 1 "" install; strip < "$x/k.out" > "$x/k.s"
+  grep -q '^ *+ add .*command-guard.py' "$x/k.s" && grep -q 'there is no terminal' "$x/k.s" \
+    && [ ! -e "$x/kb/.claude/settings.json" ] && [ ! -e "$x/pb/AGENTS.md" ] \
+    && pass "K1 compact with nobody to ask: every planned change is listed, as in plain text, and nothing is written" \
+    || bad "K1 compact hid the plan from a run that could not ask: $(tail -4 "$x/k.s")"
+  kin_ a "" 1 install; prc=$rc; cp "$x/k.out" "$x/ka.out"
+  kin_ b 1 1 install; strip < "$x/k.out" > "$x/k.s"
+  [ "$rc" = "$prc" ] && [ -f "$x/pb/AGENTS.md" ] && [ "$(tree_ "$x/pa")" = "$(tree_ "$x/pb")" ] \
+    && [ "$(nrm a < "$x/ka/.claude/settings.json")" = "$(nrm b < "$x/kb/.claude/settings.json")" ] \
+    && [ "$(nrm a < "$x/ka/.codex/hooks.json")" = "$(nrm b < "$x/kb/.codex/hooks.json")" ] \
+    && [ "$(cd "$x/ka" && find . -type f | sed 's/bak-agent-kit-[0-9-]*/bak/' | sort)" = "$(cd "$x/kb" && find . -type f | sed 's/bak-agent-kit-[0-9-]*/bak/' | sort)" ] \
+    && pass "K2 a compact install leaves what a plain one does: the same project files, settings, hooks and files in the home folder" \
+    || bad "K2 a compact install differs on disk from a plain one (rc $rc/$prc): $(tree_ "$x/pa" > "$x/ta"; tree_ "$x/pb" | diff "$x/ta" - | head -4)"
+  # K3: the project's 40-odd files and the check's 30-odd verdicts are one line each. (The settings changes
+  # are listed in this run, because its yes was given in advance: K7.)
+  n=$(grep -c . "$x/k.s"); np=$(grep -c . "$x/ka.out")
+  ! grep -q '^ *+ add \.claude/' "$x/k.s" && ! grep -q '^ *+ add AGENTS.md' "$x/k.s" && ! grep -q '^  OK:' "$x/k.s" \
+    && [ "$(grep -c '/pb .*[0-9] added' "$x/k.s")" = 1 ] && [ "$(grep -c '[0-9] passed' "$x/k.s")" = 1 ] && [ "$n" -lt "$np" ] \
+    && pass "K3 the compact view is one titled line and a count a stage: the project and the check are a line each ($n lines, plain $np)" \
+    || bad "K3 the compact view still lists everything ($n lines against $np): $(grep -n 'added\|passed' "$x/k.s" | head -6)"
+  # Each such line of the plain run must be in the compact one (which indents it under its stage's title).
+  grep -E '^ *(WARN:|FAIL:|! )' "$x/ka.out" | nrm a | sed 's/^ *//' > "$x/w.a"; nrm b < "$x/k.s" | sed 's/^ *//' > "$x/w.b"
+  [ -s "$x/w.a" ] && ! grep -Fxvf "$x/w.b" "$x/w.a" | grep -q . && grep -q 'Codex runs a new or changed hook' "$x/k.s" \
+    && pass "K4 nothing that needs you is hidden: every WARN, FAIL and ! line of the plain run, and the Codex trust note" \
+    || bad "K4 the compact view dropped a warning: $(grep -Fxvf "$x/w.b" "$x/w.a" | head -4)"
+  # K7: a yes given in advance has no question to answer d at, so the changes to your settings are listed.
+  grep -q '^ *+ add .*command-guard.py' "$x/k.s" && grep -q '^ *~/.claude/settings.json' "$x/k.s" \
+    && pass "K7 with the yes given in advance, the compact view still lists every change to your settings" \
+    || bad "K7 settings were changed with no list on the screen: $(head -8 "$x/k.s")"
+  # K8: a line that says something was left for you is shown; one that only says nothing changed is counted.
+  o=$(AGENT_KIT_UI=1 AGENT_KIT_LIB=1 sh -c '. "$0"; UI=1; COMPACT=1; sec_begin "x"
+        say "  = commit-msg already exists in .git/hooks - left untouched (Husky / commitlint / a scanner?). Merge by hand."
+        say "  = AGENTS.md already carries the current rules"; say "  = ~/.claude/settings.json: left attribution as it is: you changed it"
+        sec_end "Stage" done' "$KIT/install.sh" 2>/dev/null | strip)
+  has 'Merge by hand' "$o" && has 'you changed it' "$o" && ! has 'already carries' "$o" && has '3 unchanged' "$o" \
+    && pass "K8 a left-alone line that leaves you something to do or know is shown; the rest are a count" || bad "K8 left-alone lines wrong: [$o]"
+  # K5: the question. d lists what was hidden and asks again; in plain text d is only "not yes", as before.
+  o=$(printf 'd\ny\n' | AGENT_KIT_UI=1 AGENT_KIT_LIB=1 sh -c '. "$0"; UI=1; COMPACT=1; has_tty() { return 0; }
+        sec_begin "plan"; say "  + add one thing"; sec_end "One change" plan; confirm && echo SAID-YES' "$KIT/install.sh" 2>/dev/null | strip)
+  o2=$(printf 'd\ny\n' | AGENT_KIT_LIB=1 sh -c '. "$0"; has_tty() { return 0; }; confirm && echo SAID-YES' "$KIT/install.sh" 2>/dev/null)
+  has '+ add one thing' "$o" && has 'SAID-YES' "$o" && [ "$(printf '%s' "$o" | grep -o 'Apply these changes' | wc -l | tr -d ' ')" = 2 ] \
+    && ! has 'SAID-YES' "$o2" && has 'Nothing changed' "$o2" \
+    && pass "K5 at the question, d lists every hidden change and asks again; only y is a yes" || bad "K5 the question is wrong: [$o] [$o2]"
+  # K6: a stage that dies prints what it was holding back.
+  o=$(AGENT_KIT_UI=1 AGENT_KIT_LIB=1 sh -c '. "$0"; UI=1; COMPACT=1; sec_begin "working"; say "  + a hidden line"; false; echo not-reached' "$KIT/install.sh" 2>/dev/null | strip); rc=$?
+  has '+ a hidden line' "$o" && ! has 'not-reached' "$o" \
+    && pass "K6 a stage that dies prints the lines it was holding back" || bad "K6 a failed stage stayed silent: [$o]"
   rm -rf "$x"
 else
   bad "no python - styled output NOT tested"

@@ -240,8 +240,9 @@ never updates or installs anything itself. `install.sh check` lists what is miss
   kit after one yes, each project block kept, a lean project left lean, a moved or deleted one dropped and named) · `uninstall` (the project it runs in, then the machine, then `~/.the-agent-kit`;
   what you changed stays, and the folder stays while a hook you changed still runs the guard from it) ·
   `check` (doctor, with one line on orphaned MCP processes) · `tidy` (list orphaned MCP trees, `--kill` to end them).
-  In a terminal it shows the kit's banner, numbered steps, coloured lines and a spinner beside silent waits;
-  an agent or a pipe gets the same text plain, and the decoration goes to stderr (`NO_COLOR`, `AGENT_KIT_UI`).
+  In a terminal it shows the kit's banner and numbered steps, each stage one titled line with a spinner and
+  a count; warnings are never folded away and `d` at the question lists every change. An agent or a pipe gets
+  every line as plain text (`AGENT_KIT_UI=full` for every line in colour, `=0` for plain, `NO_COLOR`).
   Install, update and uninstall each end with a check. The older names (`--setup`, `--update`, `--update-rules`,
   `--undo`, `--extension`, `--global`, `--check`, `--project`, `--tidy`) are gone and stop with the usage line. Never overwrites;
   detects a working Python; writes your settings only after you say yes, with a backup first.

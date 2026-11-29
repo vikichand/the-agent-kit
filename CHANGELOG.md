@@ -11,6 +11,23 @@ See [`docs/branches-and-releases.md`](docs/branches-and-releases.md).
 
 ## [Unreleased]
 
+### Changed
+
+- **A terminal now shows one line a stage.** `install`, `update` and `check` used to print every line
+  (about 150 for a first install). Each stage is now a spinner and a title while it works, then what
+  was done and a count: "31 changes", "40 added", "30 passed, 2 notes, 1 warning". The installer does,
+  asks and writes exactly what it did.
+- What needs you is still on the screen: every `!`, `WARN` and `FAIL` line, anything the installer
+  left for you to do by hand or kept because you changed it, where the backups are, and the Codex note
+  about trusting a changed hook. A stage that fails prints everything it was holding.
+- The question takes a third answer: `d` lists every change and asks again. Only `y` is a yes. When
+  there is nobody to ask, or the yes was given in advance with `AGENT_KIT_APPLY=1`, the changes to
+  your settings are listed, as before.
+- `AGENT_KIT_UI=full` gives a terminal every line in colour, which is what 0.11.0 showed.
+  `AGENT_KIT_UI=1` now means the short view without a terminal. Agents, pipes and scripts are not
+  affected: without a terminal the output is the same plain text as before, byte for byte.
+- `uninstall` still lists every item it will remove.
+
 ## [0.11.0] - 2026-11-29
 
 ### Added

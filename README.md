@@ -300,11 +300,39 @@ project is behind.
 
 ### What you see while it runs
 
-In a terminal the installer shows the kit's banner, numbers its steps (this machine, this project,
-your other projects, the check), colours each line by what it says and spins beside the waits that
-print nothing, such as the download. It ends on one line: done, nothing changed, or what needs you.
+In a terminal the installer shows the kit's banner and numbers its steps (this machine, this project,
+your other projects, the check). Each stage is one line: a spinner and a title while it works, then a
+tick, what was done and a count. It ends on one line: done, nothing changed, or what needs you.
 
-| What you see | Meaning |
+```text
+> Step 1 of 3  This machine
+  + Kit copied to ~/.the-agent-kit
+  + Changes to your settings, git hooks and skills  31 changes
+? Apply these changes? [y/N, or d to list every one]
+  + Applied, and checked that everything is in place
+> Step 2 of 3  This project
+  + /path/to/project  40 added / 1 unchanged
+> Step 3 of 3  Check
+  ! Checked the guard, the hooks and the rules  30 passed / 2 notes / 1 warning
+      WARN: PROJECT-CONFIG is still the empty placeholder. ...
+```
+
+This is a view and nothing else: the installer does, asks and writes exactly what it did. Three things
+keep the short view honest:
+
+- **What needs you is never folded away.** Every line starting `!`, every `WARN` and every `FAIL` is
+  printed under its stage's title. So is anything the installer left for you (a hook to merge by hand,
+  a setting you changed and it kept), where the backups are, and the Codex note about trusting a
+  changed hook.
+- **You can read every change before you agree.** Answer `d` at the question and it lists them all,
+  then asks again. Only `y` is a yes. When there is nobody to ask, or the yes was given in advance
+  with `AGENT_KIT_APPLY=1`, the changes to your settings are listed without asking.
+- **A stage that fails prints everything it was holding.**
+
+An agent, a pipe or a script gets every line as plain text with no colour and no banner, because
+agents read that text. To get every line in a terminal too, in colour:
+
+| What you see with every line shown | Meaning |
 |---|---|
 | green `+` | added |
 | amber `~` | updated |
@@ -313,15 +341,14 @@ print nothing, such as the download. It ends on one line: done, nothing changed,
 | dim line starting `=` | already as it should be |
 | `OK` / `NOTE` / `WARN` / `FAIL` | the check's verdict on one thing; only `FAIL` needs you |
 
-An agent, a pipe or a script gets the same lines as plain text with no colour and no banner, because
-agents read that text. The colour never changes a line's words, and the banner, step headers and
-spinner go to stderr.
-
 | Setting | Effect |
 |---|---|
-| `NO_COLOR=1` | keeps the layout, drops the colour ([no-color.org](https://no-color.org)) |
+| `AGENT_KIT_UI=full` | every line, in colour |
 | `AGENT_KIT_UI=0` | plain text, even in a terminal |
-| `AGENT_KIT_UI=1` | styled text without a terminal (no spinner) |
+| `AGENT_KIT_UI=1` | the short view without a terminal (no spinner) |
+| `NO_COLOR=1` | keeps the layout, drops the colour ([no-color.org](https://no-color.org)) |
+
+`uninstall` always lists every item it will remove. `--help`, `--print` and `tidy` are never styled.
 
 The dots and ticks are drawn only where the terminal is known to show them (a UTF-8 locale, Windows
 Terminal, Git Bash, VS Code, the macOS terminals); elsewhere they fall back to plain characters.

@@ -35,17 +35,26 @@ KIT_REPO="${AGENT_KIT_REPO:-https://github.com/vikichand/the-agent-kit.git}"
 # ---- how it looks ------------------------------------------------------------------------------------
 # A person at a terminal gets a banner, numbered steps, colour and a spinner. Anything else (an agent, a
 # pipe, the test suite) gets the plain text, byte for byte: agents read it and tests match it. So colour
-# never changes a line's text, and whatever is only decoration goes to stderr. AGENT_KIT_UI=1 forces the
-# styled mode without a terminal (no spinner then) and =0 turns it off; NO_COLOR drops the colour.
-UI=0; UI_SPIN=0; SPIN_PID=""
+# never changes a line's text, and whatever is only decoration goes to stderr.
+# A terminal gets the compact view: each stage is one titled line with a count, and the lines behind it are
+# held back unless they need the reader (a ! line, WARN, FAIL), the stage dies, or the reader asks for
+# them at the question. It is a view: nothing the installer does, asks or writes depends on it.
+# AGENT_KIT_UI=1 is that view without a terminal (no spinner then), =full is every line in colour, =0 is
+# the plain text; NO_COLOR drops the colour.
+UI=0; UI_SPIN=0; SPIN_PID=""; COMPACT=0
+SEC=0; SEC_BUF=""; SEC_SHOW=""; SEC_LAST=0; SEC_NOTES=0; ALL_BUF=""
+s_add=0; s_upd=0; s_del=0; s_same=0; s_warn=0; s_ok=0; s_note=0; s_fail=0
+NL='
+'
 C_0=""; C_B=""; C_D=""; C_G=""; C_Y=""; C_R=""; C_C=""; C_O=""
-I_DOT="#"; I_OK="+"; I_NO="x"; I_GO=">"; I_RULE="-"; I_SEP="/"; I_FRAMES='| / - \'
+I_DOT="#"; I_TODO="."; I_OK="+"; I_NO="x"; I_GO=">"; I_RULE="-"; I_SEP="/"; I_FRAMES='| / - \'
 case "${AGENT_KIT_UI:-}" in
-  1) UI=1 ;;
+  1) UI=1; COMPACT=1 ;;
+  full) UI=1 ;;
   0) ;;
-  *) if [ -t 1 ] && [ "${TERM:-dumb}" != dumb ]; then UI=1; if [ -t 2 ]; then UI_SPIN=1; fi; fi ;;
+  *) if [ -t 1 ] && [ "${TERM:-dumb}" != dumb ]; then UI=1; COMPACT=1; if [ -t 2 ]; then UI_SPIN=1; fi; fi ;;
 esac
-if [ "${AGENT_KIT_LIB:-0}" = 1 ]; then UI=0; UI_SPIN=0; fi   # a sourced function is a part, not a run
+if [ "${AGENT_KIT_LIB:-0}" = 1 ]; then UI=0; UI_SPIN=0; COMPACT=0; fi   # a sourced function is a part, not a run
 if [ "$UI" = 1 ]; then
   if [ -z "${NO_COLOR:-}" ]; then
     C_0=$(printf '\033[0m'); C_B=$(printf '\033[1m'); C_D=$(printf '\033[2m'); C_G=$(printf '\033[32m')
@@ -54,19 +63,31 @@ if [ "$UI" = 1 ]; then
   # Dots and ticks only where the terminal is known to draw them; anywhere else they would be garbage.
   case "${LC_ALL:-} ${LC_CTYPE:-} ${LANG:-} ${WT_SESSION:+utf-8} ${TERM_PROGRAM:-}" in
     *[Uu][Tt][Ff]-8*|*[Uu][Tt][Ff]8*|*mintty*|*vscode*|*Apple_Terminal*|*iTerm*)
-      I_DOT=$(printf '\342\227\217'); I_OK=$(printf '\342\234\223'); I_NO=$(printf '\342\234\227')
+      I_DOT=$(printf '\342\227\217'); I_TODO=$(printf '\342\227\213'); I_OK=$(printf '\342\234\223'); I_NO=$(printf '\342\234\227')
       I_GO=$(printf '\342\226\270'); I_RULE=$(printf '\342\224\200'); I_SEP=$(printf '\302\267')
       I_FRAMES=$(printf '\342\240\213 \342\240\231 \342\240\271 \342\240\270 \342\240\274 \342\240\264 \342\240\246 \342\240\247') ;;
   esac
 fi
 
 styled() {  # true where a line reaches the screen: never inside $(...), whose text is compared and matched
-  [ "$UI" = 1 ] && { [ -t 1 ] || [ "${AGENT_KIT_UI:-}" = 1 ]; }
+  [ "$UI" = 1 ] && { [ -t 1 ] || [ -n "${AGENT_KIT_UI:-}" ]; }
 }
 
-spin_start() {  # $1 = what is happening: a spinner for a wait that prints nothing, on a real terminal only
+compact() { [ "$COMPACT" = 1 ] && styled; }
+
+ui_exit() { spin_off; sec_flush; }   # every way out: no spinner left behind, nothing a stage held back lost
+ui_traps() {
+  trap 'ui_exit' EXIT
+  trap 'ui_exit; exit 130' INT
+  trap 'ui_exit; exit 143' TERM
+}
+
+spin_start() { [ "$SEC" = 1 ] || spin_on "$1"; }   # inside a stage its own spinner is already running
+spin_stop()  { [ "$SEC" = 1 ] || spin_off; }
+
+spin_on() {  # $1 = what is happening: a spinner for a wait that prints nothing, on a real terminal only
   [ "$UI_SPIN" = 1 ] || return 0
-  spin_stop
+  spin_off
   ( i=0
     while :; do
       n=0; for f in $I_FRAMES; do [ "$n" = "$i" ] && break; n=$((n + 1)); done
@@ -75,19 +96,95 @@ spin_start() {  # $1 = what is happening: a spinner for a wait that prints nothi
       sleep 0.1 2>/dev/null || sleep 1
     done ) &
   SPIN_PID=$!
-  # Stopped on every way out: a spinner left running writes over the next line, and on Windows keeps the
-  # downloaded installer open so update cannot remove its temp folder.
-  trap 'spin_stop' EXIT
-  trap 'spin_stop; exit 130' INT
-  trap 'spin_stop; exit 143' TERM
+  # A spinner left running writes over the next line, and on Windows keeps the downloaded installer open
+  # so update cannot remove its temp folder.
+  ui_traps
 }
 
-spin_stop() {
+spin_off() {
   [ -n "$SPIN_PID" ] || return 0
   kill "$SPIN_PID" 2>/dev/null || true
   wait "$SPIN_PID" 2>/dev/null || true
   SPIN_PID=""
   printf '\r\033[K' >&2
+}
+
+sec_begin() {  # $1 = what is happening: open a stage. Until sec_end its lines are held back and counted
+  compact || return 0
+  SEC=1; SEC_BUF=""; SEC_SHOW=""; SEC_LAST=0
+  s_add=0; s_upd=0; s_del=0; s_same=0; s_warn=0; s_ok=0; s_note=0; s_fail=0
+  ui_traps
+  spin_on "$1"
+}
+
+sec_take() {  # $1 = one or more lines said inside a stage: held back, counted, and kept to show if they need the reader
+  while IFS= read -r pl || [ -n "$pl" ]; do
+    pt=${pl#"${pl%%[! ]*}"}; sh=0
+    case "$pt" in
+      "+ "*)    s_add=$((s_add + 1)) ;;
+      "~ "*)    s_upd=$((s_upd + 1)) ;;
+      "- "*)    s_del=$((s_del + 1)) ;;
+      "= "*)    s_same=$((s_same + 1))   # left alone: shown when it leaves the reader something to do or to know
+                case "$pt" in *" left "*|*"by hand"*|*"saved your copy"*|*"your copy saved"*) sh=1 ;; esac ;;
+      "! "*)    s_warn=$((s_warn + 1)); sh=1 ;;
+      "OK:"*)   s_ok=$((s_ok + 1)) ;;
+      "NOTE:"*) s_note=$((s_note + 1)); sh=$SEC_NOTES ;;
+      "WARN:"*) s_warn=$((s_warn + 1)); sh=1 ;;
+      "FAIL:"*) s_fail=$((s_fail + 1)); sh=1 ;;
+      *)        case "$pl" in "    "*) sh=$SEC_LAST ;; esac ;;   # the rest of a line that is being shown
+    esac
+    SEC_LAST=$sh
+    SEC_BUF="$SEC_BUF$pl$NL"
+    if [ "$sh" = 1 ]; then SEC_SHOW="$SEC_SHOW  $pl$NL"; fi
+  done <<EOF
+$1
+EOF
+}
+
+cnt() {  # $1 = how many, $2 = the word for one, $3 = for more: added to the stage's counts
+  if [ "$1" -gt 0 ]; then
+    if [ "$1" = 1 ]; then c="${c:+$c $I_SEP }$1 $2"; else c="${c:+$c $I_SEP }$1 $3"; fi
+  fi
+}
+
+sec_end() {  # $1 = what was done, $2 = plan | done | check | none (which counts follow it): close a stage
+  compact || return 0
+  [ "$SEC" = 1 ] || return 0
+  SEC=0; spin_off
+  ALL_BUF="$ALL_BUF$SEC_BUF"
+  c=""
+  case "${2:-none}" in
+    plan)  cnt $((s_add + s_upd + s_del)) change changes ;;
+    done)  cnt "$s_add" added added; cnt "$s_upd" updated updated; cnt "$s_del" removed removed
+           cnt "$s_same" unchanged unchanged ;;
+    check) cnt "$s_ok" passed passed; cnt "$s_note" note notes; cnt "$s_warn" warning warnings
+           cnt "$s_fail" failed failed
+           if [ "$s_note" -gt 0 ] && [ "$SEC_NOTES" != 1 ]; then c="$c (install.sh check lists the notes)"; fi ;;
+  esac
+  if [ "$s_fail" -gt 0 ]; then ic="${C_R}${I_NO}${C_0}"
+  elif [ "$s_warn" -gt 0 ]; then ic="${C_Y}!${C_0}"
+  else ic="${C_G}${I_OK}${C_0}"; fi
+  printf '  %s %s%s\n' "$ic" "$1" "${c:+  ${C_D}$c${C_0}}"
+  [ -z "$SEC_SHOW" ] || paint "${SEC_SHOW%"$NL"}"
+}
+
+sec_flush() {  # a stage that never closed (the run is dying): everything it held back, so nothing is lost
+  [ "$SEC" = 1 ] || return 0
+  SEC=0
+  [ -z "$SEC_BUF" ] || paint "${SEC_BUF%"$NL"}"
+}
+
+details() {  # every line the stages have held back so far: what the question is about
+  [ -z "$ALL_BUF" ] || paint "${ALL_BUF%"$NL"}"
+}
+
+out_say() {  # "$@" = a command that prints straight to stdout: through say in the compact view, so a stage holds it
+  if compact; then
+    os_rc=0; os_out=$("$@") || os_rc=$?
+    [ -z "$os_out" ] || say "$os_out"
+    return "$os_rc"
+  fi
+  "$@"
 }
 
 paint() {  # $1 = one or more lines: each in the colour of what it says, its text unchanged
@@ -115,8 +212,19 @@ $1
 EOF
 }
 
-say() { if styled; then paint "$*"; else printf '%s\n' "$*"; fi; }
+say() {
+  if compact && [ "$SEC" = 1 ]; then sec_take "$*"
+  elif styled; then paint "$*"
+  else printf '%s\n' "$*"; fi
+}
+note() {  # like say, for a line the reader must not miss: a stage shows it under its title
+  if compact && [ "$SEC" = 1 ]; then SEC_BUF="$SEC_BUF$*$NL"; SEC_SHOW="$SEC_SHOW    $*$NL"; else say "$*"; fi
+}
 hr()  {
+  if compact; then
+    if [ "$SEC" = 1 ]; then SEC_BUF="$SEC_BUF------------------------------------------------------------$NL"; fi
+    return 0
+  fi
   if styled; then spin_stop; printf '%s\n' "${C_D}------------------------------------------------------------${C_0}"
   else printf '%s\n' "------------------------------------------------------------"; fi
 }
@@ -126,7 +234,7 @@ step() {  # $1 = number, $2 = of, $3 = title: where the run is. Decoration, so s
   spin_stop
   sb=""; si=1
   while [ "$si" -le "$2" ]; do
-    if [ "$si" -le "$1" ]; then sb="$sb${C_O}${I_DOT}${C_0}"; else sb="$sb${C_D}${I_DOT}${C_0}"; fi
+    if [ "$si" -le "$1" ]; then sb="$sb${C_O}${I_DOT}${C_0}"; else sb="$sb${C_D}${I_TODO}${C_0}"; fi
     si=$((si + 1))
   done
   printf '\n%s\n' "${C_O}${I_GO}${C_0} ${C_B}Step $1 of $2${C_0}  $sb  ${C_B}$3${C_0}" >&2
@@ -135,8 +243,10 @@ step() {  # $1 = number, $2 = of, $3 = title: where the run is. Decoration, so s
 closing() {  # $1 = ok | no, $2 = the last line of a run. Decoration, so stderr
   styled || return 0
   spin_stop
-  if [ "$1" = ok ]; then printf '\n%s\n\n' "${C_G}${I_OK} $2${C_0}" >&2
-  else printf '\n%s\n\n' "${C_R}${I_NO} $2${C_0}" >&2; fi
+  if [ "$1" = ok ]; then printf '\n%s\n' "${C_G}${I_OK} $2${C_0}" >&2
+  else printf '\n%s\n' "${C_R}${I_NO} $2${C_0}" >&2; fi
+  if compact; then printf '%s\n' "  ${C_D}To see every line: AGENT_KIT_UI=full in front of the command.${C_0}" >&2; fi
+  printf '\n' >&2
 }
 
 banner() {  # the README banner, once a run: update starts the installer a second time, and that one is quiet
@@ -694,7 +804,7 @@ copy_share() {  # copy this kit into ~/.the-agent-kit, so the download it came f
   # The recommended-tools list is the user's once seeded. hooks/recommended.json beside it is the kit's
   # pristine copy, which install merges in by id (merge_recommended): a declined item stays declined.
   cp "$KIT/hooks/recommended.json" "$st/hooks/recommended.json" 2>/dev/null || true
-  [ -f "$share/recommended.json" ] || merge_recommended "$KIT/hooks/recommended.json" "$share/recommended.json" \
+  [ -f "$share/recommended.json" ] || out_say merge_recommended "$KIT/hooks/recommended.json" "$share/recommended.json" \
     || cp "$KIT/hooks/recommended.json" "$share/recommended.json" 2>/dev/null || true
   # AGENTS.md goes through write_rules, never cp: this repo's file carries its OWN project block, and
   # the share is what a project install and the "prefer the rules global" append both read. A cp here put
@@ -843,21 +953,31 @@ machine() {  # $1 = install | uninstall | check, $2 = share, $3 = python, then f
     --share-cmd "$(nat "$m_share")" --py "$m_py" "$@"
 }
 
+has_tty() { [ -t 0 ]; }   # someone to ask (its own function so the suite can stand in for a terminal)
+
 confirm() {  # consent to write the user's settings: a terminal answer, or AGENT_KIT_APPLY=1
   # AGENT_KIT_APPLY is the only way without a terminal, and the kit's tool guard asks the user before any
   # agent command sets it: an agent cannot rewrite its own permissions without the human saying yes.
   [ "${AGENT_KIT_APPLY:-}" = 1 ] && return 0
   # update hands this same yes to the installer it downloads, so one update applies the new settings. That
   # adds nothing an attacker lacks: update already runs that installer. In a terminal, the question below.
-  if [ -t 0 ]; then
-    if styled; then spin_stop; printf '%s' "${C_O}?${C_0} " >&2; printf '%s' "$C_B"; fi
-    printf 'Apply these changes? [y/N] '
-    if styled; then printf '%s' "$C_0"; fi
-    read -r ans || ans=""
-    case "$ans" in y|Y|yes|YES|Yes) return 0 ;; esac
+  if has_tty; then
+    while :; do
+      if styled; then spin_stop; printf '%s' "${C_O}?${C_0} " >&2; printf '%s' "$C_B"; fi
+      if compact && [ -n "$ALL_BUF" ]; then printf 'Apply these changes? [y/N, or d to list every one] '
+      else printf 'Apply these changes? [y/N] '; fi
+      if styled; then printf '%s' "$C_0"; fi
+      read -r ans || ans=""
+      case "$ans" in
+        y|Y|yes|YES|Yes) return 0 ;;
+        d|D) if compact && [ -n "$ALL_BUF" ]; then details; continue; fi ;;   # anywhere else d is just "not yes"
+      esac
+      break
+    done
     say "  Nothing changed."
     return 1
   fi
+  if compact; then details; fi   # nobody to ask: "the changes listed above" must be listed
   say "  Nothing changed: there is no terminal to ask you in. To apply the changes listed above, run"
   say "  $HOME/.the-agent-kit/install.sh in a terminal, or AGENT_KIT_APPLY=1 in front of it."
   return 1
@@ -867,9 +987,10 @@ confirm() {  # consent to write the user's settings: a terminal answer, or AGENT
 
 setup_machine() {  # the machine half of install: everything a machine needs, applied with the user's consent, then verified
   share="$HOME/.the-agent-kit"
-  [ "$KIT" = "$share" ] || copy_share
+  if [ "$KIT" != "$share" ]; then sec_begin "Copying the kit"; copy_share; sec_end "Kit copied to $share"; fi
   py=$(detect_py)
   [ -n "$py" ] || { say "  ! no working Python 3 found - the kit's guard and this setup both need it. Install it and re-run."; exit 2; }
+  sec_begin "Working out what to change on this machine"
   hr
   say "THE KIT ON THIS MACHINE - settings, git hooks, skills and Antigravity's check. What the old kit put in"
   say "and this one no longer ships comes out; what you changed yourself stays (machine.py, the install record)"
@@ -890,11 +1011,15 @@ setup_machine() {  # the machine half of install: everything a machine needs, ap
   if [ "$mrc" != 10 ] && [ "$rrc" != 10 ] && [ "$grc" != 10 ]; then
     [ "$mrc" = 1 ] && { say "Fix the file named above (it could not be read safely), then run this again."; exit 1; }
     say "Already set up: your settings, git hooks and skills carry the kit."
+    sec_end "Your settings, git hooks and skills already carry the kit"
     return 0
   fi
+  sec_end "Changes to your settings, git hooks and skills" plan
+  if compact && [ "${AGENT_KIT_APPLY:-}" = 1 ]; then details; fi   # agreed in advance: no question to answer d at
   confirm || { DECLINED=1; return 0; }   # install_all leaves the project alone after a no
   ASKED=1                                # update_projects was listed above this question: it does not ask again
   arc=0
+  sec_begin "Applying the changes"
   if [ "$mrc" = 10 ]; then
     # Bound to the plan shown above: if anything changed since the yes, machine.py applies nothing.
     spin_start "Applying the changes"
@@ -902,13 +1027,14 @@ setup_machine() {  # the machine half of install: everything a machine needs, ap
     aout=$(AGENT_KIT_APPLY=1 machine install "$share" "$py" --apply --expect "$(nat "$pf")" 2>&1) || arc=$?
     rm -f "$pf"
     spin_stop
-    printf '%s\n' "$aout" | grep -E '^  (!|Backups)' || true
+    al=$(printf '%s\n' "$aout" | grep -E '^  (!|Backups)') || al=""
+    [ -z "$al" ] || say "$al"
   fi
   if [ "$rrc" = 10 ]; then
-    merge_recommended "$KIT/hooks/recommended.json" "$share/recommended.json" apply || say "  ! the recommended-tools list could not be updated"
+    out_say merge_recommended "$KIT/hooks/recommended.json" "$share/recommended.json" apply || say "  ! the recommended-tools list could not be updated"
   fi
   if [ "$grc" = 10 ]; then
-    refresh_globals "$share" apply || say "  ! the kit's rules in your global rules files could not be refreshed"
+    out_say refresh_globals "$share" apply || say "  ! the kit's rules in your global rules files could not be refreshed"
   fi
   # Done means verified: everything the record now lists is in place with the value the kit wrote (or
   # the user's own change), read back from the files, not assumed from the apply's exit code.
@@ -922,15 +1048,17 @@ setup_machine() {  # the machine half of install: everything a machine needs, ap
     exit 1
   fi
   say "Verified: everything the kit installs on this machine is in place."
-  say "Backups of changed files sit beside them as *.bak-agent-kit-<time>."
+  note "Backups of changed files sit beside them as *.bak-agent-kit-<time>."
   say "Restart Claude Code and Codex: hooks load when a session starts."
   # Codex keeps a hash of each hook definition it was told to trust and skips any new or changed one.
   case "$plan" in *".codex/hooks.json"*)
-    say "Codex runs a new or changed hook only once you trust it: in Codex, run /hooks and trust the kit's" ;
-    say "  command-guard.py, kit-check.py and progress.py entries. Until then Codex skips them without a warning," ;
-    say "  and refuses every push: the prompt hook is what records that you asked for one." ;;
+    note "Codex runs a new or changed hook only once you trust it: in Codex, run /hooks and trust the kit's" ;
+    note "  command-guard.py, kit-check.py and progress.py entries. Until then Codex skips them without a warning," ;
+    note "  and refuses every push: the prompt hook is what records that you asked for one." ;;
   esac
   say "Then in each project:   $share/install.sh     (and run the setup prompt once)"
+  if [ "$arc" = 0 ]; then sec_end "Applied, and checked that everything is in place"
+  else s_warn=$((s_warn + 1)); sec_end "Applied in part: see the lines marked ! above"; fi
   [ "$arc" = 0 ] || exit 1
   return 0
 }
@@ -941,6 +1069,7 @@ update_kit() {  # refresh ~/.the-agent-kit from GitHub, so the clone stays dispo
   [ -n "${AGENT_KIT_REPO:-}" ] && say "  ! AGENT_KIT_REPO override active - updating from $KIT_REPO, NOT the official repo."
   old=$(cat "$share/.kit-version" 2>/dev/null || printf 'unknown')
   tmp=$(mktemp -d) || exit 2
+  sec_begin "Getting the latest kit"
   say "Fetching the latest kit from $KIT_REPO"
   spin_start "Downloading"
   if ! git clone --quiet --depth 50 "$KIT_REPO" "$tmp/kit" 2>/dev/null; then
@@ -956,6 +1085,7 @@ update_kit() {  # refresh ~/.the-agent-kit from GitHub, so the clone stays dispo
   new=$( (cd "$tmp/kit" && git rev-parse --short HEAD 2>/dev/null) || printf 'unknown' )
   if [ "$old" = "$new" ] && [ "$old" != "unknown" ]; then
     rm -rf "$tmp"; say "  = already at $new - nothing to update."
+    sec_end "Already the latest kit ($new)"
     # A listed project can still be behind (on another branch that day, or listed since): the installed
     # kit brings those current. exec, because that installer may be this very file (see below).
     [ -s "$share/.projects" ] && [ -f "$share/install.sh" ] || return 0
@@ -964,8 +1094,14 @@ update_kit() {  # refresh ~/.the-agent-kit from GitHub, so the clone stays dispo
   fi
   say "  $old -> $new"
   # Shallow clones may not reach `old`, so this is best-effort context, never a gate.
-  (cd "$tmp/kit" && git log --oneline "$old..$new" 2>/dev/null | sed 's/^/    /') || true
+  if compact; then   # the same list, held by the stage so d can show it
+    gl=$( (cd "$tmp/kit" && git log --oneline "$old..$new" 2>/dev/null | sed 's/^/    /') ) || gl=""
+    [ -z "$gl" ] || say "$gl"
+  else
+    (cd "$tmp/kit" && git log --oneline "$old..$new" 2>/dev/null | sed 's/^/    /') || true
+  fi
   hr
+  sec_end "Downloaded the latest kit ($old to $new)"
   # Run the DOWNLOADED installer, not this one: a newer kit can ship files an older installer does
   # not know to copy. It is code from the network, which is why the identity check above runs first.
   #
@@ -1037,13 +1173,18 @@ update_projects() {  # after the yes: the list loses its dead lines, then each l
     cat "$PKEEP" > "$PLIST"
     [ -z "$PGONE" ] || { hr; say "Dropped from the list:$PGONE"; }
     while IFS= read -r lp; do
-      pn=$((${pn:-0} + 1))
-      if styled; then printf '\n%s\n' "${C_O}${I_GO}${C_0} ${C_B}Project $pn of $(grep -c . "$PTODO")${C_0}" >&2; fi
-      hr; say "PROJECT $lp"
+      pn=$((${pn:-0} + 1)); ptot=$(grep -c . "$PTODO")
+      if ! compact; then
+        if styled; then printf '\n%s\n' "${C_O}${I_GO}${C_0} ${C_B}Project $pn of $ptot${C_0}" >&2; fi
+        hr; say "PROJECT $lp"
+      fi
       # A subshell: the install functions set this run's own variables and can exit, and one project that
       # fails must not stop the rest.
-      ( if grep -q 'universal rules live in your global' "$lp/AGENTS.md" 2>/dev/null; then install_extension "$lp"
-        else install_project "$lp"; fi ) </dev/null \
+      ( sec_begin "Project $pn of $ptot: $lp"; irc=0
+        if grep -q 'universal rules live in your global' "$lp/AGENTS.md" 2>/dev/null; then install_extension "$lp" || irc=$?
+        else install_project "$lp" || irc=$?; fi
+        sec_end "Project $pn of $ptot: $lp" done
+        exit "$irc" ) </dev/null \
         || { uprc=1; say "  ! $lp was not brought current (named above): run install.sh inside it to see why"; }
     done < "$PTODO"
   fi
@@ -1063,8 +1204,10 @@ install_all() {  # install.sh [--lean]: the machine, then the project this runs 
   if [ -n "$root" ] && [ "${DECLINED:-}" = 1 ]; then
     say "Nothing changed in this project either: you did not say yes above. Run this again to install it."
   elif [ -n "$root" ]; then
+    sec_begin "Bringing this project to the kit"
     say "THE KIT IN THIS PROJECT"
     if [ "${1:-}" = lean ]; then install_extension "$root" || prc=1; else install_project "$root" || prc=1; fi
+    sec_end "$root" done
     [ "$prc" != 0 ] || register_project "$root"
     formatter_offer "$root"
   else
@@ -1199,6 +1342,8 @@ uninstall_all() {  # install.sh uninstall: this project's kit files, the machine
 
 doctor() {
   dfail=0
+  [ -n "${DOCTOR_QUIET:-}" ] || SEC_NOTES=1   # asked for on its own, the check shows its notes too
+  sec_begin "Checking the guard, the hooks and the rules"
   hr; say "the-agent-kit check (doctor)"
   # The compatibility tuple: a measurement or a bug report means nothing without the tool versions.
   for cli in claude codex agy; do
@@ -1240,7 +1385,12 @@ doctor() {
     say "  OK:   hooks/kit-check.py present (session-start update check; wired if you merged SessionStart)"
     # The recommended-tools gaps, optional ones included, which the session reminder never carries.
     # kit-check reads ~ through USERPROFILE on Windows, so hand it the same home this script uses.
-    [ -n "$py" ] && HOME="$HOME" USERPROFILE="$(nat "$HOME")" $py "$KIT/hooks/kit-check.py" --doctor 2>/dev/null || true
+    if compact; then   # the same command, its lines through say so the stage counts and holds them
+      kd=""; [ -z "$py" ] || kd=$(HOME="$HOME" USERPROFILE="$(nat "$HOME")" $py "$KIT/hooks/kit-check.py" --doctor 2>/dev/null) || true
+      [ -z "$kd" ] || say "$kd"
+    else
+      [ -n "$py" ] && HOME="$HOME" USERPROFILE="$(nat "$HOME")" $py "$KIT/hooks/kit-check.py" --doctor 2>/dev/null || true
+    fi
   fi
   for h in mcp-orphans.py mcp-wrap.py tidy-procs.py tidy-scan.py; do
     if [ -f "$KIT/hooks/$h" ]; then say "  OK:   hooks/$h present"; else say "  NOTE: hooks/$h unavailable in this kit copy"; fi
@@ -1271,7 +1421,7 @@ doctor() {
       10) say "  WARN: the kit's files in this project are not this kit's - run: $share/install.sh here" ;;
       *) say "  WARN: the kit's files in this project could not be checked - run: $share/install.sh here, and read what it says" ;;
     esac
-    formatters "$(pwd)" check
+    out_say formatters "$(pwd)" check
   fi
   hd=$(git_hooks_dir "$(pwd)")
   if [ -z "$hd" ]; then
@@ -1427,6 +1577,7 @@ print("  WARN: %d orphaned MCP processes (%.1f MB) - run: install.sh tidy (add -
   say "${orphan_line:-  NOTE: orphan check unavailable}"
   # A doctor that prints FAIL and exits 0 is worse than no doctor: CI and scripts read the exit code,
   # and a green exit over red text is false confidence.
+  sec_end "Checked the guard, the hooks and the rules" check
   if [ "$dfail" -ne 0 ]; then
     [ -n "${DOCTOR_QUIET:-}" ] || closing no "The check found a problem: see the lines marked FAIL above."
     exit 1
