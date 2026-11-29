@@ -636,36 +636,32 @@ def _az_turns_on(rest, flag, on):
 
 def pull_request(verb, rest):
     """(the command's name, the grant it needs) when `verb rest` opens or completes a pull request, else
-    None. Scanned for rather than read by position: a global flag's value (`gh --repo o/r`) sits among
-    the operands. glab also takes `-R g/r` between `mr` and its action, but a bare flag (`--debug create`)
-    must not hide the action, and the guard cannot tell the two apart. So az and glab are read twice, with
-    every flag's value skipped and with none skipped, and either reading holds the command."""
-    if verb == "gh":
-        return _pr_match(verb, rest, [a.lower() for a in rest if not a.startswith("-")])
-    found = [_pr_match(verb, rest, ops) for ops in (
-        [a.lower() for k, a in enumerate(rest) if not a.startswith("-") and not (
-            k and rest[k - 1].startswith("-") and "=" not in rest[k - 1])],
-        [a.lower() for a in rest if not a.startswith("-")])]
-    found = [f for f in found if f]
-    return next((f for f in found if f[1] == "merge"), found[0] if found else None)
-
-
-def _pr_match(verb, rest, ops):
-    for k in range(len(ops) - 1):
-        word, act = ops[k], ops[k + 1]
-        if verb == "gh" and word == "pr" and act in ("create", "new", "merge"):   # `new` is gh's alias for create
-            return "gh pr " + act, "merge" if act == "merge" else "pr"
-        if verb == "glab" and word in ("mr", "merge-request") and act in ("create", "new", "merge", "accept"):
-            return "glab mr " + act, "pr" if act in ("create", "new") else "merge"
-        if verb == "az" and k and ops[k - 1] == "repos" and word == "pr" and act in ("create", "update"):
+    None. Deliberately loose: the tool's pull request word, then an action word anywhere after it among
+    the non-flag tokens. A flag's value (`-R g/r`, `-m pr`) cannot be told from the subcommand, so a value
+    that happens to be an action word is held too: that costs one question, never a pull request let through.
+    With more than one action word, the stricter grant wins."""
+    ops = [a.lower() for a in rest if not a.startswith("-")]
+    lead = {"gh": (("pr",),), "glab": (("mr", "merge-request"),), "az": (("repos",), ("pr",))}.get(verb, ())
+    i = 0
+    for words in lead:
+        i = next((k for k in range(i, len(ops)) if ops[k] in words), None)
+        if i is None:
+            return None
+        i += 1
+    found = []
+    for act in dict.fromkeys(ops[i:]):
+        if verb == "gh" and act in ("create", "new", "merge"):   # `new` is gh's alias for create
+            found.append(("gh pr " + act, "merge" if act == "merge" else "pr"))
+        elif verb == "glab" and act in ("create", "new", "merge", "accept"):
+            found.append(("glab mr " + act, "pr" if act in ("create", "new") else "merge"))
+        elif verb == "az" and act in ("create", "update"):
             # Auto-complete makes Azure complete the pull request by itself once policies pass: a merge.
             done = _az_turns_on(rest, "--auto-complete", None)
             if act == "create":
-                return "az repos pr create", "merge" if done else "pr"
-            if done or _az_turns_on(rest, "--status", ("completed",)):
-                return "az repos pr update", "merge"
-            return None
-    return None
+                found.append(("az repos pr create", "merge" if done else "pr"))
+            elif done or _az_turns_on(rest, "--status", ("completed",)):
+                found.append(("az repos pr update", "merge"))
+    return next((f for f in found if f[1] == "merge"), found[0] if found else None)
 
 
 def classify(tokens, decision, grants=frozenset()):
