@@ -45,7 +45,8 @@ See [`docs/branches-and-releases.md`](docs/branches-and-releases.md).
   It used to leave the clone behind.
 - **A statement no longer counts as a request.** "I will create the pull request myself", "the docs
   say to open a pull request" and "I ran gh pr create and it failed" used to let a push or pull
-  request through. They grant nothing now. A report and a request in the same sentence cost one
+  request through. They grant nothing now. Each rule stops at the end of its clause, so "it says all
+  checks passed, merge it" is still a request; a report and a request in the same clause cost one
   question.
 
 ### Changed
