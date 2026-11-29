@@ -2523,6 +2523,59 @@ fi
   rm -rf "$ds"
 ) | tee "$w.h"; grep -q '^FAIL' "$w.h" 2>/dev/null && fail=1; rm -f "$w.h"
 
+# ---------- real terminal ----------
+# Everything above runs without a terminal. util-linux script gives the installer a real pseudo-terminal, and
+# what is piped into script is typed into it: the terminal-only paths (the banner, the compact view, the
+# live question, an agent's shell on a terminal) run as a person or an agent would meet them.
+echo "== real terminal (needs util-linux script) =="
+if ! script --version 2>/dev/null | grep -q util-linux; then
+  echo "SKIP: no util-linux script here, the real-terminal cases did not run"
+else
+  rt=$(mktemp -d) || exit 2
+  esc=$(printf '\033')
+  # The screen as text: carriage returns (spinner redraws) become line breaks, escape codes go.
+  rt_txt() { tr '\r' '\n' < "$1" | sed "s/${esc}\\[[0-9;?]*[A-Za-z]//g"; }
+  rt_new() {  # $1 = name -> a fresh home and git project at $rt/$1
+    mkdir -p "$rt/$1/home/.claude" "$rt/$1/proj" && (cd "$rt/$1/proj" && git init -q) || exit 2
+  }
+  rt_run() {  # $1 = name, $2 = the command typed at the pty's shell, then extra VAR=value -> $rt/$1/out
+    n_=$1; c_=$2; shift 2
+    (cd "$rt/$n_/proj" && env -u CLAUDE_CODE_CHILD_SESSION -u CODEX_THREAD_ID -u ANTIGRAVITY_CONVERSATION_ID \
+      -u AGENT_KIT_UI -u AGENT_KIT_APPLY -u NO_COLOR -u AGENT_KIT_BANNER -u COLUMNS \
+      HOME="$rt/$n_/home" TERM=xterm KITP="$KIT" RTD="$rt/$n_" "$@" script -qec "$c_" /dev/null) > "$rt/$n_/out" 2>&1
+  }
+  # Typed answers wait at the pty until the install reads them; the feeder stays open until it is done, so
+  # script never sees the end of its input mid-run (bounded: two minutes).
+  rt_feed() {  # $1 = name, then the lines to type
+    f_=$1; shift
+    for l_ in "$@"; do printf '%s\n' "$l_"; sleep 3; done
+    i_=0; while [ ! -f "$rt/$f_/done" ] && [ "$i_" -lt 120 ]; do sleep 1; i_=$((i_ + 1)); done
+  }
+  rt_new t1
+  rt_run t1 'sh "$KITP/install.sh" check'; o=$(rt_txt "$rt/t1/out")
+  grep -q "$esc" "$rt/t1/out" && has 'RULES + GUARDRAILS' "$o" && has 'passed' "$o" && ! has '^  OK:' "$o" \
+    && pass "T1 a person's terminal gets the banner and the compact view" \
+    || bad "T1 a real terminal did not get the compact view: $(printf '%s\n' "$o" | grep -v '^ *$' | head -12)"
+  rt_run t1 'sh "$KITP/install.sh" check' CODEX_THREAD_ID=x; o=$(rt_txt "$rt/t1/out")
+  ! grep -q "$esc" "$rt/t1/out" && ! has 'RULES + GUARDRAILS' "$o" && has '^  OK:' "$o" \
+    && pass "T2 an agent's shell gets plain text even on a terminal" \
+    || bad "T2 an agent's shell on a terminal was styled: $(printf '%s\n' "$o" | head -8)"
+  rt_new t3
+  rt_feed t3 d y | rt_run t3 'sh "$KITP/install.sh" install; echo "RC=$?"; touch "$RTD/done"'; o=$(rt_txt "$rt/t3/out")
+  between=$(printf '%s\n' "$o" | awk '/Apply these changes\?/ { n++; next } n == 1' | grep -c '+ add .*command-guard.py' || true)
+  [ "$(printf '%s\n' "$o" | grep -o 'Apply these changes?' | wc -l | tr -d ' ')" = 2 ] && [ "$between" -ge 1 ] \
+    && grep -q 'command-guard.py' "$rt/t3/home/.claude/settings.json" 2>/dev/null && has '^RC=0' "$o" \
+    && pass "T3 at the live question d lists every change and asks again, then y applies them" \
+    || bad "T3 the live question went wrong (between=$between): $(printf '%s\n' "$o" | grep -n 'Apply\|RC=\|Nothing' | head -6)"
+  rt_new t4; rt_new t4p
+  rt_feed t4 n | rt_run t4 'sh "$KITP/install.sh" install; echo "RC=$?"; touch "$RTD/done"'; o=$(rt_txt "$rt/t4/out")
+  prc=0; (cd "$rt/t4p/proj" && env -u AGENT_KIT_APPLY HOME="$rt/t4p/home" sh "$KIT/install.sh" install </dev/null >/dev/null 2>&1) || prc=$?
+  has 'Nothing changed' "$o" && ! grep -q 'command-guard.py' "$rt/t4/home/.claude/settings.json" 2>/dev/null && has "^RC=$prc\$" "$o" \
+    && pass "T4 n at the live question changes nothing, with the exit code of a plain no" \
+    || bad "T4 a no at the live question was wrong (plain rc=$prc): $(printf '%s\n' "$o" | grep -n 'Nothing\|RC=' | head -4)"
+  rm -rf "$rt"
+fi
+
 echo "---"
 [ "$fail" -eq 0 ] && echo "ALL PASS" || echo "FAILURES PRESENT"
 exit "$fail"
