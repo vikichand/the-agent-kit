@@ -11,6 +11,8 @@ See [`docs/branches-and-releases.md`](docs/branches-and-releases.md).
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-11-29
+
 ### Added
 
 - **The installer looks like something is happening.** In a terminal, `install`, `update`, `uninstall`
@@ -767,7 +769,8 @@ agents. A fresh install gives you everything below.
   with no case worse, but did not make small tasks faster. Codex results are partial.
 - Pinning CI actions did not happen reliably from wording alone, so the pre-commit hook enforces it.
 
-[Unreleased]: https://github.com/vikichand/the-agent-kit/compare/v0.10.1...develop
+[Unreleased]: https://github.com/vikichand/the-agent-kit/compare/v0.11.0...develop
+[0.11.0]: https://github.com/vikichand/the-agent-kit/releases/tag/v0.11.0
 [0.10.1]: https://github.com/vikichand/the-agent-kit/releases/tag/v0.10.1
 [0.10.0]: https://github.com/vikichand/the-agent-kit/releases/tag/v0.10.0
 [0.9.0]: https://github.com/vikichand/the-agent-kit/releases/tag/v0.9.0
