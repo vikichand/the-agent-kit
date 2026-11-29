@@ -197,6 +197,8 @@ term_cols() {  # cols = the window's width, 0 when it cannot be known
   cols=${COLUMNS:-}
   [ -n "$cols" ] || cols=$( (stty size </dev/tty | cut -d' ' -f2) 2>/dev/null ) || cols=""
   case "$cols" in ''|*[!0-9]*) cols=0 ;; esac
+  cols=${cols#"${cols%%[!0]*}"}   # no leading zero: the shell would count 089 as octal and stop on it
+  case "$cols" in ''|?????*) cols=0 ;; esac
 }
 
 paint() {  # $1 = one or more lines: each in the colour of what it says, its text unchanged
@@ -206,7 +208,10 @@ paint() {  # $1 = one or more lines: each in the colour of what it says, its tex
     if [ "$COMPACT" != 1 ]; then paint_one "$rl"; continue; fi
     # A verdict written over two lines is fitted to the window as one, or its second line wraps a second time.
     if [ "$pjs" = 1 ]; then
-      case "$rl" in "$pji      "[!" "]*) pj="$pj ${rl#"$pji      "}"; continue ;; esac
+      case "$rl" in
+        "$pji      WARN:"*|"$pji      NOTE:"*|"$pji      FAIL:"*|"$pji      OK:"*) ;;   # a verdict of its own
+        "$pji      "[!" "]*) pj="$pj ${rl#"$pji      "}"; continue ;;
+      esac
       paint_fit "$pj"
     fi
     pj=$rl; pjs=1; pjt=${rl#"${rl%%[! ]*}"}; pji=${rl%"$pjt"}
@@ -235,8 +240,10 @@ paint_fit() {  # $1 = one line in the compact view: one wider than the window is
   esac
   ww=$((TW - ${#wi} - ${#wh} - 1))
   [ "$ww" -ge 20 ] || { paint_one "$1"; return 0; }   # too deep an indent to wrap in: whole, never lost
+  wf=$(printf '%s\n' "$wt" | fold -s -w "$ww" 2>/dev/null) || wf=""
+  [ -n "$wf" ] || { paint_one "$1"; return 0; }   # no fold here: the line whole
   wn=0
-  printf '%s\n' "$wt" | fold -s -w "$ww" | while IFS= read -r wp; do
+  printf '%s\n' "$wf" | while IFS= read -r wp; do
     if [ "$wn" = 0 ]; then paint_one "$wi${wp% }"; wn=1
     else printf '%s\n' "$wi$wh$wc${wp% }${wc:+$C_0}"; fi
   done

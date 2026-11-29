@@ -1715,6 +1715,20 @@ $cmdl" ] \
   OK:   next"' "$KIT/install.sh" 2>/dev/null | strip | awk 'length($0) > 79 || length($0) < 30' | grep -vc 'OK:   next')" = 0 ] \
     && pass "K11 a line wider than the window wraps at spaces with no word lost; a command stays whole; plain text is not wrapped" \
     || bad "K11 wrapping wrong ($wide lines too wide): [$o]"
+  # K12: COLUMNS is the environment's. A leading zero (read as octal by the shell), a number too big to
+  # count with, or a missing fold must never stop the run or lose the line.
+  k12=""
+  for c_ in 089 049 0 99999999999999999999 abc; do
+    o=$(COLUMNS=$c_ AGENT_KIT_UI=1 AGENT_KIT_LIB=1 sh -c '. "$0"; UI=1; COMPACT=1; say "$1"; echo "rc=$?"' "$KIT/install.sh" "$long" 2>/dev/null | strip | tr -s ' \n' ' ')
+    case "$o" in *"review with git diff AGENTS.md) rc=0"*) ;; *) k12="$k12 $c_" ;; esac
+  done
+  o=$(COLUMNS=80 AGENT_KIT_UI=1 AGENT_KIT_LIB=1 sh -c '. "$0"; UI=1; COMPACT=1; fold() { return 127; }; say "$1"; echo "rc=$?"' "$KIT/install.sh" "$long" 2>/dev/null | strip | tr -s ' \n' ' ')
+  case "$o" in *"review with git diff AGENTS.md) rc=0"*) ;; *) k12="$k12 no-fold" ;; esac
+  o=$(COLUMNS=80 AGENT_KIT_UI=1 AGENT_KIT_LIB=1 sh -c '. "$0"; UI=1; COMPACT=1; say "  WARN: one
+        WARN: two"' "$KIT/install.sh" 2>/dev/null | strip)
+  [ "$(printf '%s\n' "$o" | grep -c 'WARN:')" = 2 ] || k12="$k12 two-verdicts"
+  [ -z "$k12" ] && pass "K12 an odd window width or a missing fold never stops the run or loses a line; two verdicts stay two lines" \
+    || bad "K12 the compact view failed for:$k12"
   # K5: the question. d lists what was hidden and asks again; in plain text d is only "not yes", as before.
   o=$(printf 'd\ny\n' | AGENT_KIT_UI=1 AGENT_KIT_LIB=1 sh -c '. "$0"; UI=1; COMPACT=1; has_tty() { return 0; }
         sec_begin "plan"; say "  + add one thing"; sec_end "One change" plan; confirm && echo SAID-YES' "$KIT/install.sh" 2>/dev/null | strip)
