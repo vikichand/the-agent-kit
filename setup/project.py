@@ -519,20 +519,21 @@ def plan_gitignore(pj, action, changes):
     """Claude Code makes its worktrees under .claude/worktrees/; unignored, they can be committed by accident.
     The marker comment is the record (no entry): without it the ignore line is the user's, and stays."""
     rel, p = ".gitignore", pj.p(".gitignore")
+    ls, at = [], None                    # its lines, and where the kit's two lines start
+    if not pj.escapes(rel) and os.path.isfile(p):
+        ls = read_bytes(p).splitlines(True)
+        at = next((i for i in range(len(ls) - 1) if ls[i].rstrip(b"\r\n") == GITIGNORE[0]
+                   and ls[i + 1].rstrip(b"\r\n") == GITIGNORE[1]), None)
     if action == "uninstall":
-        if pj.escapes(rel) or not os.path.isfile(p):
-            return
-        raw = read_bytes(p)
-        ls = raw.splitlines(True)
-        for i in range(len(ls) - 1):
-            if ls[i].rstrip(b"\r\n") == GITIGNORE[0] and ls[i + 1].rstrip(b"\r\n") == GITIGNORE[1]:
-                rest = b"".join(ls[:i] + ls[i + 2:])
-                if rest.strip():
-                    pj.writes[rel] = rest
-                else:
-                    pj.deletes.append(rel)   # nothing of the project's left: the kit created it
-                changes.append(("-", "remove .claude/worktrees/ from .gitignore (the kit added it)"))
-                return
+        if at is not None:
+            rest = b"".join(ls[:at] + ls[at + 2:])
+            if rest.strip():
+                pj.writes[rel] = rest
+            else:
+                pj.deletes.append(rel)   # nothing of the project's left: the kit created it
+            changes.append(("-", "remove .claude/worktrees/ from .gitignore (the kit added it)"))
+        return
+    if at is not None:                   # added before: a later !.claude/worktrees/ is the project's choice
         return
     try:
         r = subprocess.run(["git", "-C", pj.root, "check-ignore", "-q", "--", ".claude/worktrees/probe"], capture_output=True)

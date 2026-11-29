@@ -1531,6 +1531,13 @@ EOF
       && pass "C23 a .gitignore that is a link is never written through, and the run says to add the line by hand" \
       || bad "C23 a linked .gitignore was written through: $(cat "$c/vic") [$o1]"
   else pass "C23 (this platform cannot create symlinks; skipped)"; fi
+  # The kit's lines, then the project un-ignoring the folder on purpose: git still says not ignored, and the
+  # lines are never added a second time.
+  gi_new g9; pj_ "$c/g9" install --apply; printf '!.claude/worktrees/\n' >> "$c/g9/.gitignore"; cp "$c/g9/.gitignore" "$c/g9.before"
+  pj_ "$c/g9" install --apply
+  cmp -s "$c/g9/.gitignore" "$c/g9.before" && [ "$(grep -c 'added by the-agent-kit' "$c/g9/.gitignore")" = 1 ] && ! has 'gitignore' "$o" \
+    && pass "C24 a project that un-ignores the folder after the kit's lines does not get them a second time" \
+    || bad "C24 the worktrees lines were added again: $(cat "$c/g9/.gitignore")"
   rm -rf "$c"
 else
   bad "no python - install / uninstall / check NOT tested"
