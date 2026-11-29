@@ -1692,6 +1692,18 @@ if [ -n "$PY" ]; then
   [ "$rc" != 0 ] && has 'was not brought current' "$o" && [ -z "$(ls -A "$c/tmpd")" ] \
     && pass "P8e a failed update removes its temp clone and still exits non-zero" \
     || bad "P8e failed update left its temp clone, or exited 0 (rc=$rc): $(ls -A "$c/tmpd" | tr '\n' ' ')"
+  # P8f: the hand-off shell is terminated while the downloaded installer runs: once that installer ends, the
+  # clone is removed and the exit is 143. After exec the background job's id is the hand-off shell itself
+  # (TERM, because a background job in a non-interactive shell ignores INT).
+  printf 'old\n' > "$c/.the-agent-kit/.kit-version"
+  (cd "$c/plain" && exec env HOME="$c" USERPROFILE="$C" AGENT_KIT_APPLY=1 AGENT_KIT_REPO="$c/src" TMPDIR="$c/tmpd" TMP="$C/tmpd" TEMP="$C/tmpd" \
+    sh "$KIT/install.sh" update) </dev/null >"$c/i2.out" 2>&1 &
+  bg=$!; n=0
+  until [ -n "$(ls -A "$c/tmpd")" ] && grep -q 'THE KIT ON THIS MACHINE' "$c/i2.out" || [ "$n" -ge 120 ]; do sleep 0.5; n=$((n + 1)); done
+  kill -TERM "$bg" 2>/dev/null; rc=0; wait "$bg" || rc=$?
+  [ "$n" -lt 120 ] && [ "$rc" = 143 ] && [ -z "$(ls -A "$c/tmpd")" ] \
+    && pass "P8f an update whose hand-off is terminated removes its temp clone and exits 143" \
+    || bad "P8f terminated update wrong (rc=$rc, waited $n): left $(ls -A "$c/tmpd" | tr '\n' ' ')"
   # P9: the eight old names are gone: each is an unknown command, exit 2, with the usage line.
   left=""
   for n in --setup --global --extension --update --update-rules --undo --check --project setup global extension update-rules undo; do
