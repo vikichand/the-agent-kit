@@ -1747,16 +1747,17 @@ if [ -n "$PY" ]; then
     && pass "K2 a compact install leaves what a plain one does: the same project files, settings, hooks and files in the home folder" \
     || bad "K2 a compact install differs on disk from a plain one (rc $rc/$prc): $(tree_ "$x/pa" > "$x/ta"; tree_ "$x/pb" | diff "$x/ta" - | head -4)"
   # K3: the project's 40-odd files and the check's 30-odd verdicts are one line each. (The settings changes
-  # are listed in this run, because its yes was given in advance: K7.)
+  # are listed in this run, because its yes was given in advance: K7.) A title too long for the window has
+  # its counts on the next line, so the project's stage is read as running text.
+  flat_() { tr -s '
+' ' '; }
   n=$(grep -c . "$x/k.s"); np=$(grep -c . "$x/ka.out")
   ! grep -q '^ *+ add \.claude/' "$x/k.s" && ! grep -q '^ *+ add AGENTS.md' "$x/k.s" && ! grep -q '^  OK:' "$x/k.s" \
-    && [ "$(grep -c '/pb .*[0-9] added' "$x/k.s")" = 1 ] && [ "$(grep -c '[0-9] passed' "$x/k.s")" = 1 ] && [ "$n" -lt "$np" ] \
+    && [ "$(flat_ < "$x/k.s" | grep -o '/pb [0-9][0-9]* added' | grep -c .)" = 1 ] && [ "$(grep -c '[0-9] passed' "$x/k.s")" = 1 ] && [ "$n" -lt "$np" ] \
     && pass "K3 the compact view is one titled line and a count a stage: the project and the check are a line each ($n lines, plain $np)" \
     || bad "K3 the compact view still lists everything ($n lines against $np): $(grep -n 'added\|passed' "$x/k.s" | head -6)"
   # Each such line of the plain run must be in the compact one (which indents it under its stage's title).
   # The compact view wraps a line wider than the window (K11), so the lines are looked for as running text.
-  flat_() { tr -s ' 
-' ' '; }
   miss_() {  # $1 = lines that must be there, $2 = the output as running text: prints each line that is missing
     fl_=$(cat "$2"); while IFS= read -r l_; do case "$fl_" in *"$l_"*) ;; *) printf '%s
 ' "$l_" ;; esac; done < "$1"
