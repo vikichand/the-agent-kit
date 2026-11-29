@@ -481,14 +481,16 @@ def _asked(text, v):
 
 
 _PR_NOUN = r"(?:pull[\s-]*requests?|prs?|mrs?|merge[\s-]*requests?)"
+_PR_CREATE = r"(?:gh\s+pr|az\s+repos\s+pr|glab\s+mr)\s+create\b"
+_PR_MERGE = r"(?:gh\s+pr\s+merge|glab\s+mr\s+(?:merge|accept))\b"
 
 
 def _asked_pr(text):
     verb = r"(?:creat(?:e|ing)|open(?:ing)?|rais(?:e|ing)|mak(?:e|ing)|submit(?:ting)?|put\s+up|send)"
     ask = re.compile(r"\b" + verb + r"\s+(?:(?:a|an|the|all|every|each|both|any)\s+){0,2}(?:(?:release|draft|new|due)\s+)?"
                      + _PR_NOUN + r"\b(?!\s+(?:template|description|title|body|checklist|page|number|link|url)s?\b)"
-                     r"|" + _IMP + r"(?:run|do|execute|use)\s+gh\s+pr\s+create\b")
-    return _scan(text, r"(?:(?:\w+\s+){0,3}?" + _PR_NOUN + r"\b|gh\s+pr\s+create\b)", lambda s: bool(ask.search(s)))
+                     r"|" + _IMP + r"(?:run|do|execute|use)\s+" + _PR_CREATE)
+    return _scan(text, r"(?:(?:\w+\s+){0,3}?" + _PR_NOUN + r"\b|" + _PR_CREATE + ")", lambda s: bool(ask.search(s)))
 
 
 def _asked_merge(text):
@@ -497,7 +499,7 @@ def _asked_merge(text):
     def asks(s):
         return not re.search(r"\bmerg\w*\s+(?!(?:it|this|that|them|these|those|(?:the\s+)?(?:prs?|pull))\b)(?:the\s+)?[\w./-]+\s+into\b|\blocal(?:ly)?\b", s)
     return _asked(text, r"merge?") and _scan(text, r"\bmerg\w*\b", asks) or _scan(
-        text, r"gh\s+pr\s+merge\b", lambda s: bool(re.search(_IMP + r"(?:run|do|execute|use)\s+gh\s+pr\s+merge\b", s)))
+        text, _PR_MERGE, lambda s: bool(re.search(_IMP + r"(?:run|do|execute|use)\s+" + _PR_MERGE, s)))
 
 
 def _strip_pasted(s):
@@ -614,6 +616,48 @@ def inner_commands(cmd):
     return out
 
 
+def _az_turns_on(rest, flag, on):
+    """True when `flag` is given a value in `on`: `--flag v` or `--flag=v`. With `on` None, a bare flag
+    or any value but false counts, since `--auto-complete` alone switches it on."""
+    for k, a in enumerate(rest):
+        name, eq, val = a.lower().partition("=")
+        if name != flag:
+            continue
+        if not eq:
+            val = rest[k + 1].lower() if k + 1 < len(rest) and not rest[k + 1].startswith("-") else ""
+        if (val != "false") if on is None else (val in on):
+            return True
+    return False
+
+
+def pull_request(verb, rest):
+    """(the command's name, the grant it needs) when `verb rest` opens or completes a pull request, else
+    None. Scanned for rather than read by position: a global flag's value (`gh --repo o/r`) sits among
+    the operands. glab also takes `-R g/r` between `mr` and its action, so a flag's value is skipped,
+    unless it is one of the words looked for: a bare flag (`--debug create`) must not hide the action."""
+    keep = ("pr", "create", "merge", "repos", "update", "mr", "new", "accept")
+    if verb == "gh":
+        ops = [a.lower() for a in rest if not a.startswith("-")]
+    else:
+        ops = [a.lower() for k, a in enumerate(rest) if not a.startswith("-") and not (
+            k and rest[k - 1].startswith("-") and "=" not in rest[k - 1] and a.lower() not in keep)]
+    for k in range(len(ops) - 1):
+        word, act = ops[k], ops[k + 1]
+        if verb == "gh" and word == "pr" and act in ("create", "merge"):
+            return "gh pr " + act, "pr" if act == "create" else "merge"
+        if verb == "glab" and word == "mr" and act in ("create", "new", "merge", "accept"):
+            return "glab mr " + act, "pr" if act in ("create", "new") else "merge"
+        if verb == "az" and k and ops[k - 1] == "repos" and word == "pr" and act in ("create", "update"):
+            # Auto-complete makes Azure complete the pull request by itself once policies pass: a merge.
+            done = _az_turns_on(rest, "--auto-complete", None)
+            if act == "create":
+                return "az repos pr create", "merge" if done else "pr"
+            if done or _az_turns_on(rest, "--status", ("completed",)):
+                return "az repos pr update", "merge"
+            return None
+    return None
+
+
 def classify(tokens, decision, grants=frozenset()):
     toks = verb_tokens(tokens)
     if not toks:
@@ -652,20 +696,16 @@ def classify(tokens, decision, grants=frozenset()):
         # 2026-11-02: only actions that truly need a human ask; an unattended run must not wait on these).
         return None
 
-    if verb == "gh":                                     # opening or merging a pull request: only when asked
-        # Scan for the pr subcommand rather than assuming position: a value-taking global flag
-        # (`--repo o/r`) leaves its value sitting among the operands.
-        ops = [a for a in rest if not a.startswith("-")]
-        for k in range(len(ops) - 1):
-            act = ops[k + 1].lower()
-            if ops[k].lower() == "pr" and act in ("create", "merge"):
-                grant = "pr" if act == "create" else "merge"
-                if decision == "deny":                   # Codex: silent when asked this turn, as for a push
-                    return None if grant in grants else ("deny", PR_DENY)
-                if grant in grants:
-                    return "allow", GRANT_OK % ("gh pr " + act)
-                return ("deny", PR_HOLD % ("gh pr " + act)) if HOLD else ("ask", "gh pr " + act + _ASK)
-        return None
+    if verb in ("gh", "az", "glab"):                     # opening or merging a pull request: only when asked
+        pr = pull_request(verb, rest)
+        if not pr:
+            return None
+        name, grant = pr
+        if decision == "deny":                           # Codex: silent when asked this turn, as for a push
+            return None if grant in grants else ("deny", PR_DENY)
+        if grant in grants:
+            return "allow", GRANT_OK % name
+        return ("deny", PR_HOLD % name) if HOLD else ("ask", name + _ASK)
 
     if verb == "rm":
         ftoks = flags_only(rest, ())
