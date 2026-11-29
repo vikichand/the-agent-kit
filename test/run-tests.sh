@@ -1538,6 +1538,18 @@ if [ -n "$PY" ]; then
     && has "^PROJECT $C/p2" "$so" && has '^  ~ update the rules in AGENTS.md' "$so" \
     && pass "P8a a styled update brings the listed projects current, shows the banner once and counts the projects" \
     || bad "P8a styled update wrong (rc=$rc, banners=$(grep -c 'RULES + GUARDRAILS' "$c/ui.err")): $(sed "s/$(printf '\033')\[[0-9;]*[A-Za-z]//g" "$c/ui.err" | grep -i 'step\|project' | tr '\n' '|')"
+  # P8d: two projects whose rules are replaced: the compact view asks for the review once, after them both,
+  # with the count; plain text still says it under each project.
+  stale "$c/p1"; stale "$c/p2"
+  rc=0; (cd "$c/plain" && env HOME="$c" USERPROFILE="$C" AGENT_KIT_APPLY=1 AGENT_KIT_UI=1 COLUMNS=100 AGENT_KIT_REPO="$c/src" \
+    sh "$KIT/install.sh" update </dev/null >"$c/ui.out" 2>"$c/ui.err") || rc=$?
+  so=$(sed "s/$(printf '\033')\[[0-9;]*[A-Za-z]//g" "$c/ui.out" | tr -s ' \n' ' ')
+  stale "$c/p1"; stale "$c/p2"; run_ "$c/plain" 1 update
+  [ "$rc" = 0 ] && [ "$(printf '%s' "$so" | grep -o 'with git diff AGENTS.md' | wc -l | tr -d ' ')" = 1 ] \
+    && has 'were replaced in 2 project(s) above' "$so" \
+    && [ "$(printf '%s\n' "$o" | grep -c 'review with git diff AGENTS.md')" = 2 ] \
+    && pass "P8d a compact update over two projects asks for the AGENTS.md review once, with the count; plain text under each" \
+    || bad "P8d review line wrong (rc=$rc): compact [$(printf '%s' "$so" | grep -o '.\{60\}with git diff AGENTS.md')] plain $(printf '%s\n' "$o" | grep -c 'review with git diff AGENTS.md')"
   # P8b: one listed project that cannot be updated (its record is from a newer kit) is named, the rest
   # are still brought current, and the run exits non-zero.
   stale "$c/p1"; stale "$c/p2"
@@ -1729,6 +1741,40 @@ $cmdl" ] \
   [ "$(printf '%s\n' "$o" | grep -c 'WARN:')" = 2 ] || k12="$k12 two-verdicts"
   [ -z "$k12" ] && pass "K12 an odd window width or a missing fold never stops the run or loses a line; two verdicts stay two lines" \
     || bad "K12 the compact view failed for:$k12"
+  # K13: a stage title too long for the window with its counts puts the counts on a line of their own.
+  k13() { COLUMNS=$1 AGENT_KIT_UI=1 AGENT_KIT_LIB=1 sh -c '. "$0"; UI=1; COMPACT=1; sec_begin "x"; say "  + one"; say "  ~ two"
+        sec_end "Project 1 of 2: /a/fairly/long/path/to/project" done' "$KIT/install.sh" 2>/dev/null | strip; }
+  o=$(k13 60); o2=$(k13 200)
+  [ "$(printf '%s\n' "$o" | awk 'length($0) > 59' | grep -c .)" = 0 ] && has 'to/project$' "$o" && has '^    1 added / 1 updated$' "$o" \
+    && [ "$o2" = "  + Project 1 of 2: /a/fairly/long/path/to/project  1 added / 1 updated" ] \
+    && pass "K13 a stage title that would not fit with its counts puts them on the next line; a wide window keeps one line" \
+    || bad "K13 title line wrong: [$o] [$o2]"
+  # K14: the other projects an update brings along, in the compact view a sentence; plain text as it was.
+  k14() { AGENT_KIT_LIB=1 HOME="$x/h14" sh -c '. "$0"; [ "$1" = 1 ] && { UI=1; COMPACT=1; }
+        holds_kit() { case "$1" in */keep*) return 0 ;; esac; return 1; }; nat() { printf '%s' "$1"; }; list_projects ""; rm -f "$PKEEP" "$PTODO"' "$KIT/install.sh" "$1" 2>/dev/null | strip; }
+  mkdir -p "$x/h14/.the-agent-kit" && printf '/x/keep1\n/x/keep2\n/x/gone\n' > "$x/h14/.the-agent-kit/.projects"
+  o=$(AGENT_KIT_UI=1 k14 1); o2=$(k14 0)
+  [ "$o" = "2 other projects that hold the kit will be brought to it, each project's own block kept:
+      /x/keep1
+      /x/keep2
+1 listed project will be dropped from the list (moved, deleted, or the kit is no longer installed there):
+      /x/gone" ] && [ "$o2" = "------------------------------------------------------------
+YOUR OTHER PROJECTS THAT HOLD THE KIT ($x/h14/.the-agent-kit/.projects)
+  To bring to this kit, each project block kept:
+    /x/keep1
+    /x/keep2
+  To drop from the list (moved, deleted, or the kit is no longer installed there):
+    /x/gone" ] \
+    && printf '/x/keep1\n' > "$x/h14/.the-agent-kit/.projects" && has '^1 other project that holds the kit will be brought to it, its own block kept:$' "$(AGENT_KIT_UI=1 k14 1)" \
+    && pass "K14 the compact view names the other projects in a sentence, one or many; plain text is as it was" \
+    || bad "K14 project list wrong: [$o] [$o2]"
+  # K15: no project here is one line in the compact view, two in plain text.
+  ui_ "$x/h1" 1 install; o=$(strip < "$x/out"); ui_ "$x/h1" "" install
+  [ "$(printf '%s\n' "$o" | grep -c 'No project here')" = 1 ] \
+    && case "$(printf '%s\n' "$o" | tr -d ' \n')" in *"Noprojecthere:thisrunsetsupthemachineonly.Toaddthekittoaproject,run$(printf '%s' "$x" | tr -d ' ')/h1/.the-agent-kit/install.shinsideit."*) true ;; *) false ;; esac \
+    && has '^No project here (not inside a git repo' "$(cat "$x/out")" && has '^To add the kit to a project, run ' "$(cat "$x/out")" \
+    && pass "K15 with no project, the compact view says so in one line; plain text keeps its two" \
+    || bad "K15 no-project line wrong: [$(printf '%s\n' "$o" | grep -A1 'No project')]"
   # K5: the question. d lists what was hidden and asks again; in plain text d is only "not yes", as before.
   o=$(printf 'd\ny\n' | AGENT_KIT_UI=1 AGENT_KIT_LIB=1 sh -c '. "$0"; UI=1; COMPACT=1; has_tty() { return 0; }
         sec_begin "plan"; say "  + add one thing"; sec_end "One change" plan; confirm && echo SAID-YES' "$KIT/install.sh" 2>/dev/null | strip)

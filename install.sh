@@ -42,7 +42,7 @@ KIT_REPO="${AGENT_KIT_REPO:-https://github.com/vikichand/the-agent-kit.git}"
 # AGENT_KIT_UI=1 is that view without a terminal (no spinner then), =full is every line in colour, =0 is
 # the plain text; NO_COLOR drops the colour.
 UI=0; UI_SPIN=0; SPIN_PID=""; COMPACT=0; TW=""
-SEC=0; SEC_BUF=""; SEC_SHOW=""; SEC_LAST=0; SEC_NOTES=0; ALL_BUF=""
+SEC=0; SEC_BUF=""; SEC_SHOW=""; SEC_LAST=0; SEC_NOTES=0; ALL_BUF=""; SEC_ONCE=""; SEC_PROJ=""
 s_add=0; s_upd=0; s_del=0; s_same=0; s_warn=0; s_ok=0; s_note=0; s_fail=0
 NL='
 '
@@ -139,6 +139,10 @@ sec_take() {  # $1 = one or more lines said inside a stage: held back, counted, 
       *)        case "$pl" in "    "*) sh=$SEC_LAST ;; esac ;;   # the rest of a line that is being shown
     esac
     case "$pt" in *"by hand"*|*"review with"*) sh=1 ;; esac   # whatever its sign, it asks the reader for something
+    # Over several projects the same review line is said once, after them all (update_projects).
+    if [ -n "$SEC_ONCE" ]; then
+      case "$pt" in *"review with git diff AGENTS.md"*) sh=0; printf '%s\n' "$SEC_PROJ" >> "$SEC_ONCE" ;; esac
+    fi
     SEC_LAST=$sh
     SEC_BUF="$SEC_BUF$pl$NL"
     if [ "$sh" = 1 ]; then SEC_SHOW="$SEC_SHOW  $pl$NL"; fi
@@ -170,7 +174,10 @@ sec_end() {  # $1 = what was done, $2 = plan | done | check | none (which counts
   if [ "$s_fail" -gt 0 ]; then ic="${C_R}${I_NO}${C_0}"
   elif [ "$s_warn" -gt 0 ]; then ic="${C_Y}!${C_0}"
   else ic="${C_G}${I_OK}${C_0}"; fi
-  printf '  %s %s%s\n' "$ic" "$1" "${c:+  ${C_D}$c${C_0}}"
+  fit_w
+  if [ -n "$c" ] && [ $((2 + 2 + ${#1} + 2 + ${#c})) -ge "$TW" ]; then   # a long title keeps its counts below it
+    printf '  %s %s\n' "$ic" "$1"; printf '%s\n' "    ${C_D}$c${C_0}"
+  else printf '  %s %s%s\n' "$ic" "$1" "${c:+  ${C_D}$c${C_0}}"; fi
   [ -z "$SEC_SHOW" ] || paint "${SEC_SHOW%"$NL"}"
 }
 
@@ -222,11 +229,14 @@ EOF
   [ "$pjs" != 1 ] || paint_fit "$pj"
 }
 
+fit_w() {  # TW = the window's width, at most 120: the kit's own long lines are written to fit that
+  [ -z "$TW" ] || return 0
+  term_cols; TW=$cols
+  if [ "$TW" -lt 40 ] || [ "$TW" -gt 120 ]; then TW=120; fi
+}
+
 paint_fit() {  # $1 = one line in the compact view: one wider than the window is broken at spaces, the rest under its text
-  if [ -z "$TW" ]; then   # the window's width, at most 120: the kit's own long lines are written to fit that
-    term_cols; TW=$cols
-    if [ "$TW" -lt 40 ] || [ "$TW" -gt 120 ]; then TW=120; fi
-  fi
+  fit_w
   [ "${#1}" -ge "$TW" ] || { paint_one "$1"; return 0; }
   wt=${1#"${1%%[! ]*}"}; wi=${1%"$wt"}
   case "$wt" in
@@ -1218,6 +1228,19 @@ list_projects() {  # $1 = the project this run does itself, or empty: name every
     fi
   done < "$PLIST"
   [ -s "$PTODO" ] || [ -n "$PGONE" ] || return 0
+  if compact; then
+    lpn=$(grep -c . "$PTODO") || true
+    if [ "$lpn" = 1 ]; then say "1 other project that holds the kit will be brought to it, its own block kept:"
+    elif [ "$lpn" -gt 1 ]; then say "$lpn other projects that hold the kit will be brought to it, each project's own block kept:"; fi
+    [ "$lpn" = 0 ] || say "$(sed 's/^/      /' "$PTODO")"
+    if [ -n "$PGONE" ]; then
+      lpg=$(printf '%s\n' "$PGONE" | grep -c .)
+      if [ "$lpg" = 1 ]; then lpw="1 listed project will be dropped"; else lpw="$lpg listed projects will be dropped"; fi
+      say "$lpw from the list (moved, deleted, or the kit is no longer installed there):"
+      say "$(printf '%s\n' "$PGONE" | sed '/^$/d; s/^ */      /')"
+    fi
+    return 0
+  fi
   hr; say "YOUR OTHER PROJECTS THAT HOLD THE KIT ($PLIST)"
   [ ! -s "$PTODO" ] || { say "  To bring to this kit, each project block kept:"; sed 's/^/    /' "$PTODO"; }
   [ -z "$PGONE" ] || say "  To drop from the list (moved, deleted, or the kit is no longer installed there):$PGONE"
@@ -1228,6 +1251,7 @@ update_projects() {  # after the yes: the list loses its dead lines, then each l
   if [ -n "$PKEEP" ] && { [ -s "$PTODO" ] || [ -n "$PGONE" ]; } && { [ "${ASKED:-}" = 1 ] || confirm; }; then
     cat "$PKEEP" > "$PLIST"
     [ -z "$PGONE" ] || { hr; say "Dropped from the list:$PGONE"; }
+    urev=""; if compact; then urev="$PTODO.rev"; : > "$urev"; fi
     while IFS= read -r lp; do
       pn=$((${pn:-0} + 1)); ptot=$(grep -c . "$PTODO")
       if ! compact; then
@@ -1236,15 +1260,18 @@ update_projects() {  # after the yes: the list loses its dead lines, then each l
       fi
       # A subshell: the install functions set this run's own variables and can exit, and one project that
       # fails must not stop the rest.
-      ( sec_begin "Project $pn of $ptot: $lp"; irc=0
+      ( SEC_ONCE=$urev; SEC_PROJ=$lp; sec_begin "Project $pn of $ptot: $lp"; irc=0
         if grep -q 'universal rules live in your global' "$lp/AGENTS.md" 2>/dev/null; then install_extension "$lp" || irc=$?
         else install_project "$lp" || irc=$?; fi
         sec_end "Project $pn of $ptot: $lp" done
         exit "$irc" ) </dev/null \
         || { uprc=1; say "  ! $lp was not brought current (named above): run install.sh inside it to see why"; }
     done < "$PTODO"
+    if [ -s "$urev" ]; then
+      say "  The rules in AGENTS.md were replaced in $(grep -c . "$urev") project(s) above (each PROJECT-CONFIG block kept, anything else edited outside it replaced): review each with git diff AGENTS.md"
+    fi
   fi
-  [ -z "$PKEEP" ] || rm -f "$PKEEP" "$PTODO"
+  [ -z "$PKEEP" ] || rm -f "$PKEEP" "$PTODO" "$PTODO.rev"
   [ "$uprc" = 0 ]
 }
 
@@ -1266,12 +1293,14 @@ install_all() {  # install.sh [--lean]: the machine, then the project this runs 
     sec_end "$root" done
     [ "$prc" != 0 ] || register_project "$root"
     formatter_offer "$root"
+  elif compact; then
+    say "  No project here: this run sets up the machine only. To add the kit to a project, run $HOME/.the-agent-kit/install.sh inside it."
   else
     say "No project here (not inside a git repo, or it is your home folder or the kit itself): the machine only."
     say "To add the kit to a project, run $HOME/.the-agent-kit/install.sh inside it."
   fi
   # update goes on to every other listed project. Not after a no above: nothing was agreed to.
-  if [ -n "$PKEEP" ] && [ "${DECLINED:-}" = 1 ]; then rm -f "$PKEEP" "$PTODO"
+  if [ -n "$PKEEP" ] && [ "${DECLINED:-}" = 1 ]; then rm -f "$PKEEP" "$PTODO" "$PTODO.rev"
   elif [ -n "$PKEEP" ]; then [ "$steps" = 3 ] || step 3 4 "Your other projects"; update_projects || prc=1; fi
   # Done means checked: the same doctor as install.sh check, run where the project is.
   step "$steps" "$steps" "Check"
