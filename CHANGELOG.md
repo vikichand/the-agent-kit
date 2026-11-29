@@ -11,6 +11,18 @@ See [`docs/branches-and-releases.md`](docs/branches-and-releases.md).
 
 ## [Unreleased]
 
+### Added
+
+- **The installer looks like something is happening.** In a terminal, `install`, `update`, `uninstall`
+  and `check` open with the kit's banner, number their steps, colour each line by what it says (added,
+  updated, removed, left alone, `OK`, `WARN`, `FAIL`), spin beside the waits that print nothing, and
+  end on one line that says whether you are done.
+- Nothing changes for an agent, a pipe or a script: without a terminal the output is the same plain
+  text as before, byte for byte. The colour never changes a line's words, and the banner, step headers
+  and spinner go to stderr.
+- `NO_COLOR=1` drops the colour, `AGENT_KIT_UI=0` turns the styling off in a terminal, and
+  `AGENT_KIT_UI=1` turns it on without one. `--help`, `--print` and `tidy` are never styled.
+
 ## [0.10.1] - 2026-11-29
 
 ### Fixed
