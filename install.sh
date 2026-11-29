@@ -850,7 +850,7 @@ confirm() {  # consent to write the user's settings: a terminal answer, or AGENT
   # update hands this same yes to the installer it downloads, so one update applies the new settings. That
   # adds nothing an attacker lacks: update already runs that installer. In a terminal, the question below.
   if [ -t 0 ]; then
-    if styled; then spin_stop; printf '%s' "${C_O}?${C_0} ${C_B}"; fi
+    if styled; then spin_stop; printf '%s' "${C_O}?${C_0} " >&2; printf '%s' "$C_B"; fi
     printf 'Apply these changes? [y/N] '
     if styled; then printf '%s' "$C_0"; fi
     read -r ans || ans=""

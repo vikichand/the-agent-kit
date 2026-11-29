@@ -1526,6 +1526,18 @@ if [ -n "$PY" ]; then
   has 'already at' "$o" && ! grep -q STALE-RULES-MARKER "$c/p1/AGENTS.md" \
     && pass "P8 update with the kit already current still brings a listed project current" \
     || bad "P8 a stale project was left alone because the kit was current: $(printf '%s' "$o" | tail -5)"
+  # P8a: the same update in the styled mode: both projects current, exit 0, the banner once although the
+  # installer runs twice (update, then the installer it downloads), each project counted on stderr, and
+  # the project lines on stdout still the plain ones under their colours.
+  stale "$c/p1"; stale "$c/p2"; printf 'old\n' > "$c/.the-agent-kit/.kit-version"
+  rc=0; (cd "$c/plain" && env HOME="$c" USERPROFILE="$C" AGENT_KIT_APPLY=1 AGENT_KIT_UI=1 COLUMNS=100 AGENT_KIT_REPO="$c/src" \
+    sh "$KIT/install.sh" update </dev/null >"$c/ui.out" 2>"$c/ui.err") || rc=$?
+  so=$(sed "s/$(printf '\033')\[[0-9;]*[A-Za-z]//g" "$c/ui.out")
+  [ "$rc" = 0 ] && ! grep -q STALE-RULES-MARKER "$c/p1/AGENTS.md" && ! grep -q STALE-RULES-MARKER "$c/p2/AGENTS.md" \
+    && [ "$(grep -c 'RULES + GUARDRAILS' "$c/ui.err")" = 1 ] && grep -q 'Project 2 of 3' "$c/ui.err" && grep -q 'Step 3 of 4' "$c/ui.err" \
+    && has "^PROJECT $C/p2" "$so" && has '^  ~ update the rules in AGENTS.md' "$so" \
+    && pass "P8a a styled update brings the listed projects current, shows the banner once and counts the projects" \
+    || bad "P8a styled update wrong (rc=$rc, banners=$(grep -c 'RULES + GUARDRAILS' "$c/ui.err")): $(sed "s/$(printf '\033')\[[0-9;]*[A-Za-z]//g" "$c/ui.err" | grep -i 'step\|project' | tr '\n' '|')"
   # P8b: one listed project that cannot be updated (its record is from a newer kit) is named, the rest
   # are still brought current, and the run exits non-zero.
   stale "$c/p1"; stale "$c/p2"
