@@ -1545,6 +1545,28 @@ EOF
     && ! has 'gitignore' "$o" && [ "$(ls -A "$c/g10/.gitignore")" = keep ] && [ "$(cat "$c/g10/.gitignore/keep")" = x ] \
     && pass "C25 a .gitignore that is a directory is left alone: the install succeeds and says to add the line by hand" \
     || bad "C25 a directory .gitignore broke the install (rc=$rc1/$rc): $o1 // $o"
+  # C26-C30: deleting the kit's two lines is the project's no. The record remembers the kit added them, so a
+  # later install leaves the hand-edited .gitignore alone and check calls the project current.
+  gi_key() { $PY -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1], encoding="utf-8")).get("gitignore") == "added" else 1)' "$(wq "$c/$1/.agents/the-agent-kit.json")"; }
+  gi_cut() { grep -v -e 'added by the-agent-kit' -e '^\.claude/worktrees/$' "$c/$1/.gitignore" > "$c/$1.cut"; mv "$c/$1.cut" "$c/$1/.gitignore"; }
+  gi_new g11; printf 'dist/\n' > "$c/g11/.gitignore"; run_ "$c/g11" 1
+  [ "$rc" = 0 ] && grep -q 'added by the-agent-kit' "$c/g11/.gitignore" && gi_key g11 \
+    && pass "C26 an install that adds the lines says so in the record" || bad "C26 no gitignore key in the record (rc=$rc): $(cat "$c/g11/.agents/the-agent-kit.json" 2>&1 | head -3)"
+  gi_cut g11; cp "$c/g11/.gitignore" "$c/g11.before"; run_ "$c/g11" 1
+  [ "$rc" = 0 ] && cmp -s "$c/g11/.gitignore" "$c/g11.before" && ! has '^  [-+~=!] .*\.gitignore' "$o" && gi_key g11 \
+    && pass "C27 lines deleted by hand stay deleted: the next install leaves .gitignore as it is, says nothing, and keeps the key" \
+    || bad "C27 the deleted lines came back, or the key went (rc=$rc): $(cat "$c/g11/.gitignore") // $(printf '%s' "$o" | grep -i gitignore)"
+  gi_cut g11; run_ "$c/g11" "" check   # cut again, so a C27 that put the lines back cannot pass this
+  [ "$rc" = 0 ] && has "files in this project: current" "$o" && ! has "files in this project are not this kit's" "$o" \
+    && pass "C28 check calls a project that deleted the lines current" || bad "C28 check warns about the deleted lines (rc=$rc): $(printf '%s' "$o" | grep -E 'WARN|files in')"
+  run_ "$c/g11" 1 uninstall; run_ "$c/g11" 1
+  [ "$rc" = 0 ] && [ "$(grep -c 'added by the-agent-kit' "$c/g11/.gitignore")" = 1 ] && gi_key g11 \
+    && pass "C29 after an uninstall, a fresh install adds the lines again" || bad "C29 fresh install did not add the lines (rc=$rc): $(cat "$c/g11/.gitignore")"
+  # An older kit's record has no key: the lines missing from .gitignore are added, as before.
+  $PY -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p,encoding="utf-8")); d.pop("gitignore"); json.dump(d,open(p,"w",encoding="utf-8"))' "$(wq "$c/g11/.agents/the-agent-kit.json")"
+  gi_cut g11; pj_ "$c/g11" install --apply
+  [ "$rc" = 0 ] && [ "$(grep -c 'added by the-agent-kit' "$c/g11/.gitignore")" = 1 ] && gi_key g11 \
+    && pass "C30 a record from an older kit (no key) gets the missing lines added, and the key" || bad "C30 older record not handled (rc=$rc): $(cat "$c/g11/.gitignore")"
   rm -rf "$c"
 else
   bad "no python - install / uninstall / check NOT tested"
@@ -1670,6 +1692,18 @@ if [ -n "$PY" ]; then
   [ "$rc" != 0 ] && has 'was not brought current' "$o" && [ -z "$(ls -A "$c/tmpd")" ] \
     && pass "P8e a failed update removes its temp clone and still exits non-zero" \
     || bad "P8e failed update left its temp clone, or exited 0 (rc=$rc): $(ls -A "$c/tmpd" | tr '\n' ' ')"
+  # P8f: the hand-off shell is terminated while the downloaded installer runs: once that installer ends, the
+  # clone is removed and the exit is 143. After exec the background job's id is the hand-off shell itself
+  # (TERM, because a background job in a non-interactive shell ignores INT).
+  printf 'old\n' > "$c/.the-agent-kit/.kit-version"
+  (cd "$c/plain" && exec env HOME="$c" USERPROFILE="$C" AGENT_KIT_APPLY=1 AGENT_KIT_REPO="$c/src" TMPDIR="$c/tmpd" TMP="$C/tmpd" TEMP="$C/tmpd" \
+    sh "$KIT/install.sh" update) </dev/null >"$c/i2.out" 2>&1 &
+  bg=$!; n=0
+  until [ -n "$(ls -A "$c/tmpd")" ] && grep -q 'THE KIT ON THIS MACHINE' "$c/i2.out" || [ "$n" -ge 120 ]; do sleep 0.5; n=$((n + 1)); done
+  kill -TERM "$bg" 2>/dev/null; rc=0; wait "$bg" || rc=$?
+  [ "$n" -lt 120 ] && [ "$rc" = 143 ] && [ -z "$(ls -A "$c/tmpd")" ] \
+    && pass "P8f an update whose hand-off is terminated removes its temp clone and exits 143" \
+    || bad "P8f terminated update wrong (rc=$rc, waited $n): left $(ls -A "$c/tmpd" | tr '\n' ' ')"
   # P9: the eight old names are gone: each is an unknown command, exit 2, with the usage line.
   left=""
   for n in --setup --global --extension --update --update-rules --undo --check --project setup global extension update-rules undo; do
