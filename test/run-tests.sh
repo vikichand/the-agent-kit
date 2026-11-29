@@ -1819,7 +1819,7 @@ $cmdl" ] \
     o=$(COLUMNS=$c_ AGENT_KIT_UI=1 AGENT_KIT_LIB=1 sh -c '. "$0"; UI=1; COMPACT=1; say "$1"; echo "rc=$?"' "$KIT/install.sh" "$long" 2>/dev/null | strip | tr -s ' \n' ' ')
     case "$o" in *"review with git diff AGENTS.md) rc=0"*) ;; *) k12="$k12 $c_" ;; esac
   done
-  o=$(COLUMNS=80 AGENT_KIT_UI=1 AGENT_KIT_LIB=1 sh -c '. "$0"; UI=1; COMPACT=1; fold() { return 127; }; say "$1"; echo "rc=$?"' "$KIT/install.sh" "$long" 2>/dev/null | strip | tr -s ' \n' ' ')
+  o=$(COLUMNS=80 AGENT_KIT_UI=1 AGENT_KIT_LIB=1 sh -c '. "$0"; UI=1; COMPACT=1; awk() { return 127; }; say "$1"; echo "rc=$?"' "$KIT/install.sh" "$long" 2>/dev/null | strip | tr -s ' \n' ' ')
   case "$o" in *"review with git diff AGENTS.md) rc=0"*) ;; *) k12="$k12 no-fold" ;; esac
   o=$(COLUMNS=80 AGENT_KIT_UI=1 AGENT_KIT_LIB=1 sh -c '. "$0"; UI=1; COMPACT=1; say "  WARN: one
         WARN: two"' "$KIT/install.sh" 2>/dev/null | strip)
@@ -1860,6 +1860,15 @@ YOUR OTHER PROJECTS THAT HOLD THE KIT ($x/h14/.the-agent-kit/.projects)
     && has '^No project here (not inside a git repo' "$(cat "$x/out")" && has '^To add the kit to a project, run ' "$(cat "$x/out")" \
     && pass "K15 with no project, the compact view says so in one line; plain text keeps its two" \
     || bad "K15 no-project line wrong: [$(printf '%s\n' "$o" | grep -A1 'No project')]"
+  # K16: a word longer than the window (a path, a URL) is never broken: it stays whole on its own line.
+  tok=$(printf '%0100d' 0 | tr 0 x)
+  wl="  ~ update alpha bravo $tok charlie delta echo foxtrot golf hotel india juliet kilo lima mike november oscar"
+  o=$(COLUMNS=60 AGENT_KIT_UI=1 AGENT_KIT_LIB=1 sh -c '. "$0"; UI=1; COMPACT=1; say "$1"' "$KIT/install.sh" "$wl" 2>/dev/null | strip)
+  [ "$(printf '%s\n' "$o" | grep -c "$tok")" = 1 ] && printf '%s\n' "$o" | grep -q "^ *$tok\$" \
+    && [ "$(printf '%s\n' "$o" | grep -v "$tok" | awk 'length($0) > 59' | grep -c .)" = 0 ] \
+    && [ "$(printf '%s\n' "$o" | tr -s ' \n' ' ' | sed 's/^ //; s/ $//')" = "$(printf '%s' "$wl" | sed 's/^ *//')" ] \
+    && pass "K16 a word longer than the window stays whole on its own line; every other line fits and no word is lost" \
+    || bad "K16 a long word was broken: [$o]"
   # K5: the question. d lists what was hidden and asks again; in plain text d is only "not yes", as before.
   o=$(printf 'd\ny\n' | AGENT_KIT_UI=1 AGENT_KIT_LIB=1 sh -c '. "$0"; UI=1; COMPACT=1; has_tty() { return 0; }
         sec_begin "plan"; say "  + add one thing"; sec_end "One change" plan; confirm && echo SAID-YES' "$KIT/install.sh" 2>/dev/null | strip)

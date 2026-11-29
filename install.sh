@@ -250,8 +250,21 @@ paint_fit() {  # $1 = one line in the compact view: one wider than the window is
   esac
   ww=$((TW - ${#wi} - ${#wh} - 1))
   [ "$ww" -ge 20 ] || { paint_one "$1"; return 0; }   # too deep an indent to wrap in: whole, never lost
-  wf=$(printf '%s\n' "$wt" | fold -s -w "$ww" 2>/dev/null) || wf=""
-  [ -n "$wf" ] || { paint_one "$1"; return 0; }   # no fold here: the line whole
+  # Broken at spaces only: fold -s cuts a word longer than the width (a path, a URL) in two, and then it
+  # can no longer be copied. Such a word gets a line of its own, wider than the window.
+  wf=$(printf '%s\n' "$wt" | awk -v w="$ww" '{
+    s = $0
+    while (length(s) > w) {
+      b = 0
+      for (i = w + 1; i >= 1; i--) if (substr(s, i, 1) == " ") { b = i; break }
+      if (b == 0) b = index(s, " ")
+      if (b == 0) break
+      p = substr(s, 1, b - 1); sub(/ +$/, "", p); print p
+      s = substr(s, b + 1); sub(/^ +/, "", s)
+    }
+    print s
+  }' 2>/dev/null) || wf=""
+  [ -n "$wf" ] || { paint_one "$1"; return 0; }   # no awk here: the line whole
   wn=0
   printf '%s\n' "$wf" | while IFS= read -r wp; do
     if [ "$wn" = 0 ]; then paint_one "$wi${wp% }"; wn=1
