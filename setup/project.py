@@ -511,13 +511,15 @@ def plan(pj, action, record):
                 data[AG_HOOK_KEY] = pj.ag_entry()
                 changes.append(("~", "bring the command guard in %s to the kit's entry (Antigravity)" % rel))
             entries.append({"kind": "agentry", "path": rel, "key": AG_HOOK_KEY})
-    plan_gitignore(pj, action, changes)
+    plan_gitignore(pj, action, changes, (record or {}).get("gitignore") == "added")
     return changes, entries
 
 
-def plan_gitignore(pj, action, changes):
+def plan_gitignore(pj, action, changes, added_before=False):
     """Claude Code makes its worktrees under .claude/worktrees/; unignored, they can be committed by accident.
-    The marker comment is the record (no entry): without it the ignore line is the user's, and stays."""
+    The marker comment is the record (no entry): without it the ignore line is the user's, and stays.
+    added_before: the project record says an install added the lines, so lines now gone were deleted by
+    hand, and that deletion is the project's no."""
     rel, p = ".gitignore", pj.p(".gitignore")
     ls, at, odd = [], None, None         # its lines, where the kit's two lines start, why it cannot be used
     if not pj.escapes(rel) and os.path.isfile(p):
@@ -538,7 +540,7 @@ def plan_gitignore(pj, action, changes):
                 pj.deletes.append(rel)   # nothing of the project's left: the kit created it
             changes.append(("-", "remove .claude/worktrees/ from .gitignore (the kit added it)"))
         return
-    if at is not None:                   # added before: a later !.claude/worktrees/ is the project's choice
+    if at is not None or added_before:   # added before: a later !.claude/worktrees/ is the project's choice
         return
     try:
         r = subprocess.run(["git", "-C", pj.root, "check-ignore", "-q", "--", ".claude/worktrees/probe"], capture_output=True)
@@ -702,6 +704,12 @@ def main():
         return 1
     if kept:
         rec = {"version": 1, "kit_time": a.kit_time or rec_time, "entries": kept}
+        # Kept while it was there, or set when this install's addition landed; never by an uninstall, which
+        # takes the lines out (an older kit's reader looks only at entries and kit_time).
+        gi = pj.writes.get(".gitignore")
+        if action == "install" and ((record or {}).get("gitignore") == "added"
+                                    or (gi is not None and pj.current(".gitignore") == sha(gi))):
+            rec["gitignore"] = "added"
         write_atomic(rec_path, (json.dumps(rec, indent=1) + "\n").encode("utf-8"))
     elif os.path.exists(rec_path):
         os.remove(rec_path)
