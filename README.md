@@ -298,6 +298,34 @@ neither tool can import a file outside the repo portably. The cost is that a pro
 behind. `update` closes that gap on your machine, and the session-start check below tells you when a
 project is behind.
 
+### What you see while it runs
+
+In a terminal the installer shows the kit's banner, numbers its steps (this machine, this project,
+your other projects, the check), colours each line by what it says and spins beside the waits that
+print nothing, such as the download. It ends on one line: done, nothing changed, or what needs you.
+
+| What you see | Meaning |
+|---|---|
+| green `+` | added |
+| amber `~` | updated |
+| red `-` | removed |
+| amber line starting `!` | something it left alone or could not do, with the reason |
+| dim line starting `=` | already as it should be |
+| `OK` / `NOTE` / `WARN` / `FAIL` | the check's verdict on one thing; only `FAIL` needs you |
+
+An agent, a pipe or a script gets the same lines as plain text with no colour and no banner, because
+agents read that text. The colour never changes a line's words, and the banner, step headers and
+spinner go to stderr.
+
+| Setting | Effect |
+|---|---|
+| `NO_COLOR=1` | keeps the layout, drops the colour ([no-color.org](https://no-color.org)) |
+| `AGENT_KIT_UI=0` | plain text, even in a terminal |
+| `AGENT_KIT_UI=1` | styled text without a terminal (no spinner) |
+
+The dots and ticks are drawn only where the terminal is known to show them (a UTF-8 locale, Windows
+Terminal, Git Bash, VS Code, the macOS terminals); elsewhere they fall back to plain characters.
+
 ### Staying current without remembering to
 
 When a session starts, the kit checks five things and says nothing unless one needs you:

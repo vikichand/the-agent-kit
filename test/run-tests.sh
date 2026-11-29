@@ -4,6 +4,8 @@
 # set -u plus explicit setup guards: a failed mktemp / git init aborts (exit 2) rather than printing
 # misleading PASS lines on empty output. Exits non-zero if any assertion fails.
 set -u
+# The installer styles its output for a person at a terminal, and these two would switch that on or off.
+unset AGENT_KIT_UI NO_COLOR AGENT_KIT_BANNER
 KIT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 fail=0
 pass() { printf 'PASS: %s\n' "$1"; }
@@ -1524,6 +1526,18 @@ if [ -n "$PY" ]; then
   has 'already at' "$o" && ! grep -q STALE-RULES-MARKER "$c/p1/AGENTS.md" \
     && pass "P8 update with the kit already current still brings a listed project current" \
     || bad "P8 a stale project was left alone because the kit was current: $(printf '%s' "$o" | tail -5)"
+  # P8a: the same update in the styled mode: both projects current, exit 0, the banner once although the
+  # installer runs twice (update, then the installer it downloads), each project counted on stderr, and
+  # the project lines on stdout still the plain ones under their colours.
+  stale "$c/p1"; stale "$c/p2"; printf 'old\n' > "$c/.the-agent-kit/.kit-version"
+  rc=0; (cd "$c/plain" && env HOME="$c" USERPROFILE="$C" AGENT_KIT_APPLY=1 AGENT_KIT_UI=1 COLUMNS=100 AGENT_KIT_REPO="$c/src" \
+    sh "$KIT/install.sh" update </dev/null >"$c/ui.out" 2>"$c/ui.err") || rc=$?
+  so=$(sed "s/$(printf '\033')\[[0-9;]*[A-Za-z]//g" "$c/ui.out")
+  [ "$rc" = 0 ] && ! grep -q STALE-RULES-MARKER "$c/p1/AGENTS.md" && ! grep -q STALE-RULES-MARKER "$c/p2/AGENTS.md" \
+    && [ "$(grep -c 'RULES + GUARDRAILS' "$c/ui.err")" = 1 ] && grep -q 'Project 2 of 3' "$c/ui.err" && grep -q 'Step 3 of 4' "$c/ui.err" \
+    && has "^PROJECT $C/p2" "$so" && has '^  ~ update the rules in AGENTS.md' "$so" \
+    && pass "P8a a styled update brings the listed projects current, shows the banner once and counts the projects" \
+    || bad "P8a styled update wrong (rc=$rc, banners=$(grep -c 'RULES + GUARDRAILS' "$c/ui.err")): $(sed "s/$(printf '\033')\[[0-9;]*[A-Za-z]//g" "$c/ui.err" | grep -i 'step\|project' | tr '\n' '|')"
   # P8b: one listed project that cannot be updated (its record is from a newer kit) is named, the rest
   # are still brought current, and the run exits non-zero.
   stale "$c/p1"; stale "$c/p2"
@@ -1543,6 +1557,67 @@ if [ -n "$PY" ]; then
   rm -rf "$c"
 else
   bad "no python - update for every project NOT tested"
+fi
+
+# ---------- styled output ----------
+# A person at a terminal gets a banner, step headers, colour and a spinner. An agent, a pipe and this suite
+# get the plain text, unchanged. AGENT_KIT_UI=1 forces the styled mode on without a terminal (no spinner
+# then), so it can be checked here: the styled stdout with its escape codes taken out is the plain stdout,
+# line for line, and everything that is only decoration goes to stderr.
+echo "== styled output =="
+if [ -n "$PY" ]; then
+  wq() { cygpath -m "$1" 2>/dev/null || printf '%s' "$1"; }
+  esc=$(printf '\033')
+  dot=$(printf '\342\227\217')   # the banner's dot where the terminal draws it; "#" anywhere else
+  strip() { sed "s/${esc}\\[[0-9;]*[A-Za-z]//g"; }
+  x=$(mktemp -d) || exit 2
+  mkdir -p "$x/h1/.claude" "$x/h2/.claude" "$x/plain"
+  ui_() {  # $1 = fake home, $2 = AGENT_KIT_UI ("" = unset), then the arguments -> $x/out, $x/err, $rc
+    h_=$1; u_=$2; shift 2
+    rc=0; (cd "$x/plain" && env HOME="$h_" USERPROFILE="$(wq "$h_")" AGENT_KIT_APPLY= COLUMNS=100 ${u_:+AGENT_KIT_UI=$u_} \
+      sh "$KIT/install.sh" "$@" </dev/null >"$x/out" 2>"$x/err") || rc=$?
+  }
+  # Both sides go through the same sed: on Windows it drops the carriage return one Python line ends with.
+  ui_ "$x/h1" "" check; prc=$rc; strip < "$x/out" > "$x/plain.out"
+  ! grep -q "$esc" "$x/out" && [ ! -s "$x/err" ] \
+    && pass "X1 without a terminal the output is plain: no escape code, nothing on stderr" || bad "X1 plain output is decorated: $(head -c 200 "$x/err")"
+  ui_ "$x/h1" 1 check
+  grep -q "$esc" "$x/out" && strip < "$x/out" | cmp -s - "$x/plain.out" && [ "$rc" = "$prc" ] \
+    && pass "X2 styled check: with the escape codes taken out, stdout is the plain stdout, and the exit code is the same" \
+    || bad "X2 styled check differs from plain (rc $rc/$prc): $(strip < "$x/out" | diff - "$x/plain.out" | head -6)"
+  grep -q 'RULES + GUARDRAILS' "$x/err" && [ "$(strip < "$x/err" | grep -c -e '#   #' -e "$dot   $dot")" -ge 7 ] && ! grep -q "$(printf '\r')" "$x/err" \
+    && pass "X3 styled check shows the banner on stderr, and never spins without a terminal" || bad "X3 banner missing, or a spinner ran: $(strip < "$x/err" | head -12)"
+  # An install nobody says yes to, in two fresh homes: the same run, plain and styled.
+  ui_ "$x/h1" "" install; prc=$rc; sed "s|$x/h1|HOME|g" "$x/out" > "$x/plain.out"
+  ui_ "$x/h2" 1 install
+  strip < "$x/out" | sed "s|$x/h2|HOME|g" | cmp -s - "$x/plain.out" && [ "$rc" = "$prc" ] && grep -q 'Step 1 of' "$x/err" \
+    && pass "X4 styled install: stdout is the plain stdout under its colours, the steps are numbered on stderr" \
+    || bad "X4 styled install differs from plain (rc $rc/$prc): $(strip < "$x/out" | sed "s|$x/h2|HOME|g" | diff - "$x/plain.out" | head -6)"
+  rc=0; (cd "$x/plain" && env HOME="$x/h2" USERPROFILE="$(wq "$x/h2")" AGENT_KIT_UI=1 NO_COLOR=1 sh "$KIT/install.sh" check </dev/null >"$x/out" 2>"$x/err") || rc=$?
+  ! grep -q "$esc" "$x/out" && ! grep -q "$esc" "$x/err" && grep -q 'RULES + GUARDRAILS' "$x/err" \
+    && pass "X5 NO_COLOR keeps the layout and drops every escape code" || bad "X5 NO_COLOR still coloured"
+  bad_=""
+  for a in --help "tidy --json" --print; do
+    ui_ "$x/h2" 1 $a
+    { grep -q "$esc" "$x/out" || [ -s "$x/err" ]; } && bad_="$bad_ [$a]"
+  done
+  [ -z "$bad_" ] && pass "X6 --help, tidy and --print are never styled: their output is copied or parsed" || bad "X6 styled where it must not be:$bad_"
+  # Library mode (this suite, the eval harness): a sourced function prints no banner and no colour.
+  rc=0; (cd "$x/plain" && env HOME="$x/h2" USERPROFILE="$(wq "$x/h2")" AGENT_KIT_UI=1 AGENT_KIT_APPLY= AGENT_KIT_LIB=1 sh -c '. "$0"; setup_machine' "$KIT/install.sh" </dev/null >"$x/out" 2>"$x/err") || rc=$?
+  ! grep -q "$esc" "$x/out" && [ ! -s "$x/err" ] && pass "X7 a sourced function stays plain even when the styled mode is forced" || bad "X7 library mode is styled"
+  # X8: the spinner, switched on by hand because there is no terminal here. It draws, a printed line stops
+  # it, and a run that dies under it leaves no spinner behind (on Windows one would hold update's temp folder).
+  o=$(AGENT_KIT_LIB=1 AGENT_KIT_UI=1 sh -c '. "$0"; UI=1; UI_SPIN=1; spin_start "working"; p=$SPIN_PID; sleep 1; say "  + a line"
+        kill -0 "$p" 2>/dev/null && echo RUNNING || echo stopped' "$KIT/install.sh" 2>"$x/err")
+  AGENT_KIT_LIB=1 sh -c '. "$0"; UI=1; UI_SPIN=1; spin_start "working"; echo "$SPIN_PID" > "$1"; sleep 1; false; echo not-reached' "$KIT/install.sh" "$x/pid" >"$x/out" 2>/dev/null; rc=$?
+  sleep 1
+  has 'stopped' "$o" && [ "$(tr '\r' '\n' < "$x/err" | grep -c working)" -ge 2 ] && [ "$rc" != 0 ] && ! grep -q not-reached "$x/out" \
+    && ! kill -0 "$(cat "$x/pid")" 2>/dev/null \
+    && pass "X8 the spinner draws, stops when a line is printed, and is not left running when the run dies" \
+    || bad "X8 spinner life cycle wrong: [$o] rc=$rc frames=$(tr '\r' '\n' < "$x/err" | grep -c working)"
+  rm -rf "$x"
+else
+  bad "no python - styled output NOT tested"
 fi
 
 # ---------- global rules between AGENT-KIT markers ----------
