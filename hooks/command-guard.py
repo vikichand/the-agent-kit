@@ -432,6 +432,23 @@ def _vetoed(s, kw):
         return True                                                                      # "check whether we need to push"
     if re.search(r"\b(?:he|she|they|someone|somebody|a\s+teammate|the\s+client)\s+(?:asked|told|wants?|wanted|said)\b", s):
         return True                                                                      # someone else's request
+    # The user's own act ("I'll push it myself"). A `you` before the keyword makes it a request again
+    # ("I'll have you push it"), so the whole span is checked, not only the words this pattern skips.
+    for m in re.finditer(r"\bi(?:\s+will|['’]ll|\s+am\s+going\s+to|['’]m\s+going\s+to|\s+shall|\s+can)\s+"
+                         r"(?:(?!you\b)\w+\s+){0,3}?" + kw, s):
+        if not re.search(r"\byou\b", m.group(0)):
+            return True
+    if re.search(kw + r"[^\n]{0,60}?\b(?:myself|ourselves|by\s+hand|manually|on\s+my\s+own)\b", s):
+        return True
+    # A command or instruction the user reports ("the docs say to open a pull request", "it said to run
+    # gh pr new and it failed") is data, like a paste.
+    if re.search(r"\b(?:it|this|that|the\s+(?:logs?|docs?|error|output|message|readme|guide|issue|ticket|comment)|log|docs)"
+                 r"\s+(?:said|says|say|told|tells|suggested|suggests|recommended|recommends|mentioned|mentions)\b"
+                 r"[^\n]{0,200}?" + kw, s):
+        return True
+    if re.search(kw + r"[^\n]{0,80}?\b(?:(?:and|but)\s+it\s+(?:failed|fails|did\s+not\s+work|didn['’]t\s+work)"
+                 r"|and\s+it\s+errored)\b", s):
+        return True
     if re.search(r"\b(?:" + _NEG + r"|not|nobody|no\s+one)\s+(?:\w+\s+){0,3}?" + kw, s):       # "don't push", "hold off on pushing"
         return True
     if re.search(kw + r"\s+(?:is|are|was|isn'?t|aren'?t)\b", s):                         # "push is not wanted": a statement

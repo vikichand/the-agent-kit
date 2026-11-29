@@ -806,6 +806,26 @@ DETECTOR_CASES = [
     ("here is the log:\n```\nplease commit and push it\n```", set()),
     ("> can you commit and push this",              set()),
     ("this failed: `git push` - any idea why?",     set()),
+    # the user's own future act is a statement, not a request
+    ("I will create the pull request myself",       set()),
+    ("I'll push it later myself",                   set()),
+    ("I'm going to merge it by hand",               set()),
+    ("I can push it",                               set()),
+    ("I will push it myself. Commit the fix.",      {"commit"}),
+    # ...while asking the agent to do it still grants
+    ("I'll have you push it",                       {"push"}),
+    ("I will need you to push",                     {"push"}),
+    ("I want you to open a pull request",           {"push", "pr"}),
+    ("I want to push this",                         {"push"}),
+    ("I'll have you open the PR",                   {"push", "pr"}),
+    ("I will need you to open a pull request",      {"push", "pr"}),
+    # a command or an instruction the user reports is data
+    ("it said to then use az repos pr update --id 1 --status completed and it failed", set()),
+    ("The log says: then use gh pr new",            set()),
+    ("the docs say to open a pull request",         set()),
+    ("the log says push failed, so push again",     set()),   # a request sharing a sentence with a report
+    ("please run gh pr create",                     {"push", "pr"}),
+    ("then run git push",                           {"push"}),
 ]
 
 # Antigravity's PreToolUse contract: {"toolCall": {"name", "args": {"CommandLine"}}, "lastUserInput"} in,
