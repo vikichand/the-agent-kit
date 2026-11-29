@@ -655,7 +655,7 @@ def _az_values(rest, flag, short=None):
         if len(name) >= 3 and name.startswith("--") and flag.startswith(name):
             out.append(val if eq else nxt)
         elif short and a.startswith(short):
-            out.append(a[2:].lower() if len(a) > 2 else nxt)
+            out.append(re.sub(r"^=", "", a[2:].lower()) if len(a) > 2 else nxt)   # -mpost and -m=post
     return out
 
 
@@ -673,11 +673,12 @@ def _api_method(rest):
         elif a.startswith("--method="):
             method = a[9:].lower()
         elif a.startswith("-X"):
-            method = a[2:].lower()
+            method = re.sub(r"^=", "", a[2:].lower())   # -XPUT and -X=PUT
     if method:
         return "?" if _unknown(method) else method
-    body = any((a[:2] in ("-f", "-F") and not a.startswith("--")) or a.split("=", 1)[0] in ("--field", "--raw-field", "--input")
-               for a in rest)
+    # Short flags group: `-iftitle=x` is -i then -f title=x, so an f among the letters is a field.
+    body = any((re.match(r"-[A-Za-z]*[fF]", a) and not a.startswith("--"))
+               or a.split("=", 1)[0] in ("--field", "--raw-field", "--input") for a in rest)
     return "post" if body else "get"
 
 
@@ -690,16 +691,34 @@ def _api_pull_request(verb, rest):
     low = [a.lower() for a in rest]
     if verb in ("gh", "glab") and "api" in ops:
         m = _api_method(rest)
+        write = m in ("post", "put", "patch", "?")
+        # A full URL names the same route: GitHub Enterprise and self-hosted GitLab put it under /api/vN.
+        paths = [re.sub(r"^(?:https?://[^/]+)?(?:/api/v\d+)?/", "", a) for a in ops]
+        end = r"/?(?:\?.*)?"
         if verb == "gh":
-            paths = [re.sub(r"^(?:https://api\.github\.com)?/", "", a) for a in ops]
-            new, done = r"repos/[^/?]+/[^/?]+/pulls(?:\?.*)?", r"repos/[^/?]+/[^/?]+/pulls/[^/?]+/merge(?:\?.*)?"
-            create, merge, noun = ("createpullrequest",), ("mergepullrequest", "enablepullrequestautomerge"), "pull request"
+            repo = r"(?:repos/[^/?]+/[^/?]+|repositories/[^/?]+)/pulls"
+            new, done, train = repo + end, repo + r"/[^/?]+/merge" + end, None
+            create, noun = ("createpullrequest",), "pull request"
+            merge = ("mergepullrequest", "enablepullrequestautomerge", "enqueuepullrequest")
         else:
-            paths = [a[1:] if a.startswith("/") else a for a in ops]
-            new, done = r"projects/[^/?]+/merge_requests(?:\?.*)?", r"projects/[^/?]+/merge_requests/[^/?]+/merge(?:\?.*)?"
+            mr = r"projects/[^/?]+/merge_requests"
+            new, done = mr + end, mr + r"/[^/?]+/merge" + end
+            train = r"projects/[^/?]+/merge_trains/merge_requests/[^/?]+" + end   # a POST adds it to the merge train
             create, merge, noun = ("mergerequestcreate",), ("mergerequestaccept",), "merge request"
         gql = "graphql" in paths   # the mutation's name sits anywhere: a field value, a glued -fquery=...
+        # The endpoint itself filled in by the shell: on a write it could be any route, so it is held.
+        # A flag's value is not the endpoint: `-X "$M"` is a method, `-f "$F"` a field.
+        takes = ("-x", "--method", "-h", "--header", "-f", "--raw-field", "--field", "--input", "-q", "--jq",
+                 "-t", "--template", "-p", "--preview", "--hostname", "--cache")
+        unseen = any(a[:1] in ("$", "`") for k, a in enumerate(low)
+                     if not a.startswith("-") and (k == 0 or low[k - 1] not in takes))
+        # A query read from a file or the shell, or a whole body in --input, may hold any mutation. A $ inside
+        # a visible query is a GraphQL variable, so only a field value that starts with one counts.
+        hidden = gql and any(a == "--input" or a.startswith("--input=")
+                             or re.match(r"(?:-[a-z]*|--(?:raw-)?field=)?query=[@$`]", a) for a in low)
         if (m in ("put", "?") and any(re.fullmatch(done, p) for p in paths)
+                or m in ("post", "?") and train and any(re.fullmatch(train, p) for p in paths)
+                or write and unseen or hidden
                 or gql and any(w in a for a in low for w in merge)):
             return verb + " api (merge a " + noun + ")", "merge"
         if (m in ("post", "?") and any(re.fullmatch(new, p) for p in paths)
@@ -708,17 +727,28 @@ def _api_pull_request(verb, rest):
         return None
     if verb == "az" and "rest" in ops:
         m = (_az_values(rest, "--method", "-m") or ["get"])[-1]    # az rest's default method is GET
+        # A method override header makes the server read another method than the one the guard sees.
+        unk = _unknown(m) or any("x-http-method-override" in a for a in low)
         body = _az_values(rest, "--body", "-b")
         for u in _az_values(rest, "--url", "-u") + _az_values(rest, "--uri"):
-            path = u.split("?")[0]
-            if (m == "post" or _unknown(m)) and path.endswith("/pullrequests"):
+            if u[:1] in ("$", "`") and (m in ("post", "put", "patch") or unk):   # the whole URL comes later
+                return "az rest (a pull request URL the guard cannot see)", "merge"
+            path = u.split("?")[0].rstrip("/")
+            if (m == "post" or unk) and path.endswith("/pullrequests"):
                 return "az rest (create a pull request)", "pr"
-            # A PATCH also edits a title: only one that may set the status or auto-complete is a merge.
-            if ((m in ("patch", "put") or _unknown(m)) and re.search(r"/pullrequests/[^/]+$", path)
-                    and (not body or any(not b or _unknown(b) or "completed" in b or "autocompletesetby" in b for b in body))):
+            # A PATCH also edits a title: only one that may set the status or auto-complete is a merge. The
+            # status is read by its field's name, since its value can be a number or a \u escape.
+            if ((m in ("patch", "put") or unk) and re.search(r"/pullrequests/[^/]+$", path)
+                    and (not body or any(not b or _unknown(b) or re.search(r"\bstatus\b|autocompletesetby|\\u", b)
+                                         for b in body))):
                 return "az rest (merge a pull request)", "merge"
         return None
-    if verb == "az" and "devops" in ops and "invoke" in ops and "pullrequests" in _az_values(rest, "--resource"):
+    resource = _az_values(rest, "--resource")
+    if verb == "az" and "devops" in ops and "invoke" in ops and any(r[:1] in ("$", "`") for r in resource):
+        m = (_az_values(rest, "--http-method") or ["get"])[-1]
+        if m in ("post", "put", "patch") or _unknown(m):          # the resource comes later: it could be a merge
+            return "az devops invoke (a resource the guard cannot see)", "merge"
+    if verb == "az" and "devops" in ops and "invoke" in ops and "pullrequests" in resource:
         m = (_az_values(rest, "--http-method") or ["get"])[-1]
         if m == "post":
             return "az devops invoke (create a pull request)", "pr"
