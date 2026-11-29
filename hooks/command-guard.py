@@ -623,15 +623,86 @@ def _az_turns_on(rest, flag, on):
     or any value but false counts, since `--auto-complete` alone switches it on. Azure accepts an
     unambiguous prefix of a flag (`--stat`), and reads `@file` as the value from a file the guard cannot
     see: both fail closed, as does a value the shell fills in later (`$S`, `$(cat f)`, a backtick)."""
+    return any(_unknown(v) or ((v != "false") if on is None else (v in on)) for v in _az_values(rest, flag))
+
+
+def _az_values(rest, flag):
+    """The values given to an Azure `flag`, lowercased: `--flag v`, `--flag=v`, or a prefix of it of at
+    least three characters. A bare flag gives ""."""
+    out = []
     for k, a in enumerate(rest):
         name, eq, val = a.lower().partition("=")
-        if not (len(name) >= 3 and name.startswith("--") and flag.startswith(name)):
-            continue
-        if not eq:
-            val = rest[k + 1].lower() if k + 1 < len(rest) and not rest[k + 1].startswith("-") else ""
-        if val.startswith("@") or "$" in val or "`" in val or ((val != "false") if on is None else (val in on)):
-            return True
-    return False
+        if len(name) >= 3 and name.startswith("--") and flag.startswith(name):
+            out.append(val if eq else rest[k + 1].lower() if k + 1 < len(rest) and not rest[k + 1].startswith("-") else "")
+    return out
+
+
+def _unknown(v):
+    """A value read from a file (`@f`) or filled in by the shell later: the guard cannot see it."""
+    return v.startswith("@") or "$" in v or "`" in v
+
+
+def _api_method(rest):
+    """gh api / glab api: an explicit -X or --method wins, else a field or an input body makes it a POST."""
+    method = None
+    for k, a in enumerate(rest):
+        if a in ("-X", "--method"):
+            method = rest[k + 1].lower() if k + 1 < len(rest) else method
+        elif a.startswith("--method="):
+            method = a[9:].lower()
+        elif a.startswith("-X"):
+            method = a[2:].lower()
+    if method:
+        return "?" if _unknown(method) else method
+    body = any((a[:2] in ("-f", "-F") and not a.startswith("--")) or a.split("=", 1)[0] in ("--field", "--raw-field", "--input")
+               for a in rest)
+    return "post" if body else "get"
+
+
+def _api_pull_request(verb, rest):
+    """(name, grant) when a tool's own API command opens or merges a pull request, else None. A method or
+    body the guard cannot see ("?", `@f`, `$B`) is held.
+    ponytail: only gh api, glab api, az rest and az devops invoke. curl, Invoke-RestMethod and other raw
+    HTTP clients reach the same endpoints unheld; the git-layer hooks and branch protection stay behind it."""
+    ops = [a.lower() for a in rest if not a.startswith("-")]
+    low = [a.lower() for a in rest]
+    if verb in ("gh", "glab") and "api" in ops:
+        m = _api_method(rest)
+        if verb == "gh":
+            paths = [re.sub(r"^(?:https://api\.github\.com)?/", "", a) for a in ops]
+            new, done = r"repos/[^/?]+/[^/?]+/pulls(?:\?.*)?", r"repos/[^/?]+/[^/?]+/pulls/[^/?]+/merge(?:\?.*)?"
+            create, merge, noun = ("createpullrequest",), ("mergepullrequest", "enablepullrequestautomerge"), "pull request"
+        else:
+            paths = [a[1:] if a.startswith("/") else a for a in ops]
+            new, done = r"projects/[^/?]+/merge_requests(?:\?.*)?", r"projects/[^/?]+/merge_requests/[^/?]+/merge(?:\?.*)?"
+            create, merge, noun = ("mergerequestcreate",), ("mergerequestaccept",), "merge request"
+        gql = "graphql" in paths   # the mutation's name sits anywhere: a field value, a glued -fquery=...
+        if (m in ("put", "?") and any(re.fullmatch(done, p) for p in paths)
+                or gql and any(w in a for a in low for w in merge)):
+            return verb + " api (merge a " + noun + ")", "merge"
+        if (m in ("post", "?") and any(re.fullmatch(new, p) for p in paths)
+                or gql and any(w in a for a in low for w in create)):
+            return verb + " api (create a " + noun + ")", "pr"
+        return None
+    if verb == "az" and "rest" in ops:
+        m = (_az_values(rest, "--method") or ["get"])[-1]          # az rest's default method is GET
+        body = _az_values(rest, "--body")
+        for u in _az_values(rest, "--url") + _az_values(rest, "--uri"):
+            path = u.split("?")[0]
+            if (m == "post" or _unknown(m)) and path.endswith("/pullrequests"):
+                return "az rest (create a pull request)", "pr"
+            # A PATCH also edits a title: only one that may set the status or auto-complete is a merge.
+            if ((m in ("patch", "put") or _unknown(m)) and re.search(r"/pullrequests/[^/]+$", path)
+                    and (not body or any(not b or _unknown(b) or "completed" in b or "autocompletesetby" in b for b in body))):
+                return "az rest (merge a pull request)", "merge"
+        return None
+    if verb == "az" and "devops" in ops and "invoke" in ops and "pullrequests" in _az_values(rest, "--resource"):
+        m = (_az_values(rest, "--http-method") or ["get"])[-1]
+        if m == "post":
+            return "az devops invoke (create a pull request)", "pr"
+        if m in ("patch", "put") or _unknown(m):                  # its body is a file the guard cannot see
+            return "az devops invoke (merge a pull request)", "merge"
+    return None
 
 
 def pull_request(verb, rest):
@@ -641,14 +712,15 @@ def pull_request(verb, rest):
     that happens to be an action word is held too: that costs one question, never a pull request let through.
     With more than one action word, the stricter grant wins."""
     ops = [a.lower() for a in rest if not a.startswith("-")]
+    api = _api_pull_request(verb, rest)
     lead = {"gh": (("pr",),), "glab": (("mr", "merge-request"),), "az": (("repos",), ("pr",))}.get(verb, ())
     i = 0
     for words in lead:
         i = next((k for k in range(i, len(ops)) if ops[k] in words), None)
         if i is None:
-            return None
+            return api
         i += 1
-    found = []
+    found = [api] if api else []
     for act in dict.fromkeys(ops[i:]):
         if verb == "gh" and act in ("create", "new", "merge"):   # `new` is gh's alias for create
             found.append(("gh pr " + act, "merge" if act == "merge" else "pr"))
