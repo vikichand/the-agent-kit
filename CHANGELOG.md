@@ -21,7 +21,9 @@ See [`docs/branches-and-releases.md`](docs/branches-and-releases.md).
   "run gh pr create" does.
 - The guard finds the pull request command wherever it sits among the flags, so
   `gh pr -R owner/repo create` is held too (it was not), and so is `gh pr new`. The price: a flag
-  value that is itself one of those words, as in `glab mr list --label merge`, gets one question.
+  value that is itself one of those words, as in `glab mr list --label merge`, is held as well. In
+  your own Claude Code session that is one question; Codex, Antigravity and worker sessions are
+  refused until you ask for the pull request or merge.
 - A project whose `.gitignore` is a link, a folder or unreadable is told to add the line by hand.
 - **A project install ignores `.claude/worktrees/`.** Claude Code creates its worktrees in that
   folder, and unignored they show up as untracked files. When nothing ignores it yet, `install` adds
@@ -52,8 +54,8 @@ See [`docs/branches-and-releases.md`](docs/branches-and-releases.md).
   there is nobody to ask, or the yes was given in advance with `AGENT_KIT_APPLY=1`, the changes to
   your settings are listed, as before.
 - `AGENT_KIT_UI=full` gives a terminal every line in colour, which is what 0.11.0 showed.
-  `AGENT_KIT_UI=1` now means the short view without a terminal. Agents, pipes and scripts are not
-  affected: without a terminal the output is the same plain text as before, byte for byte. An agent
+  `AGENT_KIT_UI=1` now means the short view without a terminal. The short view changes nothing for
+  agents, pipes and scripts: without a terminal they still get every line as plain text. An agent
   whose tool gives its shell a terminal (Claude Code, Codex, Antigravity) gets the plain text too.
 - In that view a line wider than the window, or than 120 characters, wraps at a space and continues
   under its text. A command that a `NOTE` from the check suggests goes on a line of its own,
