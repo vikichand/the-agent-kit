@@ -329,6 +329,9 @@ keep the short view honest:
   with `AGENT_KIT_APPLY=1`, the changes to your settings are listed without asking.
 - **A stage that fails prints everything it was holding.**
 
+A line wider than the window (or than 120 characters) is broken at a space and continued under its
+text. A command the check suggests is put on a line of its own and never broken, so it can be copied.
+
 An agent, a pipe or a script gets every line as plain text with no colour and no banner, because
 agents read that text. That holds when an agent's tool gives its shell a terminal: a Claude Code,
 Codex or Antigravity session is recognised and gets the plain text. To get every line in a terminal

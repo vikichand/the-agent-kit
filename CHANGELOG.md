@@ -27,6 +27,9 @@ See [`docs/branches-and-releases.md`](docs/branches-and-releases.md).
   `AGENT_KIT_UI=1` now means the short view without a terminal. Agents, pipes and scripts are not
   affected: without a terminal the output is the same plain text as before, byte for byte. An agent
   whose tool gives its shell a terminal (Claude Code, Codex, Antigravity) gets the plain text too.
+- In that view a line wider than the window, or than 120 characters, wraps at a space and continues
+  under its text. A command the check suggests goes on a line of its own, unbroken, so it can be
+  copied. Plain text and `AGENT_KIT_UI=full` are never wrapped.
 - `uninstall` still lists every item it will remove.
 
 ## [0.11.0] - 2026-11-29

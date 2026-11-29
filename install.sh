@@ -41,7 +41,7 @@ KIT_REPO="${AGENT_KIT_REPO:-https://github.com/vikichand/the-agent-kit.git}"
 # them at the question. It is a view: nothing the installer does, asks or writes depends on it.
 # AGENT_KIT_UI=1 is that view without a terminal (no spinner then), =full is every line in colour, =0 is
 # the plain text; NO_COLOR drops the colour.
-UI=0; UI_SPIN=0; SPIN_PID=""; COMPACT=0
+UI=0; UI_SPIN=0; SPIN_PID=""; COMPACT=0; TW=""
 SEC=0; SEC_BUF=""; SEC_SHOW=""; SEC_LAST=0; SEC_NOTES=0; ALL_BUF=""
 s_add=0; s_upd=0; s_del=0; s_same=0; s_warn=0; s_ok=0; s_note=0; s_fail=0
 NL='
@@ -193,9 +193,57 @@ out_say() {  # "$@" = a command that prints straight to stdout: through say in t
   "$@"
 }
 
+term_cols() {  # cols = the window's width, 0 when it cannot be known
+  cols=${COLUMNS:-}
+  [ -n "$cols" ] || cols=$( (stty size </dev/tty | cut -d' ' -f2) 2>/dev/null ) || cols=""
+  case "$cols" in ''|*[!0-9]*) cols=0 ;; esac
+}
+
 paint() {  # $1 = one or more lines: each in the colour of what it says, its text unchanged
   spin_stop
-  while IFS= read -r pl || [ -n "$pl" ]; do
+  pjs=0
+  while IFS= read -r rl || [ -n "$rl" ]; do
+    if [ "$COMPACT" != 1 ]; then paint_one "$rl"; continue; fi
+    # A verdict written over two lines is fitted to the window as one, or its second line wraps a second time.
+    if [ "$pjs" = 1 ]; then
+      case "$rl" in "$pji      "[!" "]*) pj="$pj ${rl#"$pji      "}"; continue ;; esac
+      paint_fit "$pj"
+    fi
+    pj=$rl; pjs=1; pjt=${rl#"${rl%%[! ]*}"}; pji=${rl%"$pjt"}
+    case "$pjt" in WARN:*|NOTE:*|FAIL:*|OK:*) ;; *) paint_fit "$pj"; pjs=0 ;; esac
+  done <<EOF
+$1
+EOF
+  [ "$pjs" != 1 ] || paint_fit "$pj"
+}
+
+paint_fit() {  # $1 = one line in the compact view: one wider than the window is broken at spaces, the rest under its text
+  if [ -z "$TW" ]; then   # the window's width, at most 120: the kit's own long lines are written to fit that
+    term_cols; TW=$cols
+    if [ "$TW" -lt 40 ] || [ "$TW" -gt 120 ]; then TW=120; fi
+  fi
+  [ "${#1}" -ge "$TW" ] || { paint_one "$1"; return 0; }
+  wt=${1#"${1%%[! ]*}"}; wi=${1%"$wt"}
+  case "$wt" in
+    "NOTE:"*"): "*)   # the check's "(what it is): command to run": the command stays whole, so it can be copied
+      wr=${wt#*"): "}; paint_fit "$wi${wt%%"): "*}):"; printf '%s\n' "$wi      $wr"; return 0 ;;
+    "! "*) wc=$C_Y; wh="  " ;;
+    "= "*) wc=$C_D; wh="  " ;;
+    "FAIL:"*) wc="$C_R$C_B"; wh="      " ;;
+    "WARN:"*|"NOTE:"*|"OK:"*) wc=""; wh="      " ;;
+    *) wc=""; wh="  " ;;
+  esac
+  ww=$((TW - ${#wi} - ${#wh} - 1))
+  [ "$ww" -ge 20 ] || { paint_one "$1"; return 0; }   # too deep an indent to wrap in: whole, never lost
+  wn=0
+  printf '%s\n' "$wt" | fold -s -w "$ww" | while IFS= read -r wp; do
+    if [ "$wn" = 0 ]; then paint_one "$wi${wp% }"; wn=1
+    else printf '%s\n' "$wi$wh$wc${wp% }${wc:+$C_0}"; fi
+  done
+}
+
+paint_one() {  # $1 = one line
+  pl=$1
     pt=${pl#"${pl%%[! ]*}"}; pi=${pl%"$pt"}   # the line without its indent, and the indent
     case "$pt" in
       "+ "*)      printf '%s\n' "$pi${C_G}+${C_0}${pt#+}" ;;
@@ -213,9 +261,6 @@ paint() {  # $1 = one or more lines: each in the colour of what it says, its tex
            *)                            printf '%s\n' "$pl" ;;
          esac ;;
     esac
-  done <<EOF
-$1
-EOF
 }
 
 say() {
@@ -258,9 +303,7 @@ closing() {  # $1 = ok | no, $2 = the last line of a run. Decoration, so stderr
 banner() {  # the README banner, once a run: update starts the installer a second time, and that one is quiet
   [ "$UI" = 1 ] && [ -z "${AGENT_KIT_BANNER:-}" ] || return 0
   AGENT_KIT_BANNER=1; export AGENT_KIT_BANNER
-  cols=${COLUMNS:-}
-  [ -n "$cols" ] || cols=$( (stty size </dev/tty | cut -d' ' -f2) 2>/dev/null ) || cols=""
-  case "$cols" in ''|*[!0-9]*) cols=0 ;; esac
+  term_cols
   {
     printf '\n'
     if [ "$cols" -ge 74 ]; then

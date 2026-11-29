@@ -1657,10 +1657,17 @@ if [ -n "$PY" ]; then
     && pass "K3 the compact view is one titled line and a count a stage: the project and the check are a line each ($n lines, plain $np)" \
     || bad "K3 the compact view still lists everything ($n lines against $np): $(grep -n 'added\|passed' "$x/k.s" | head -6)"
   # Each such line of the plain run must be in the compact one (which indents it under its stage's title).
-  grep -E '^ *(WARN:|FAIL:|! )' "$x/ka.out" | nrm a | sed 's/^ *//' > "$x/w.a"; nrm b < "$x/k.s" | sed 's/^ *//' > "$x/w.b"
-  [ -s "$x/w.a" ] && ! grep -Fxvf "$x/w.b" "$x/w.a" | grep -q . && grep -q 'Codex runs a new or changed hook' "$x/k.s" \
+  # The compact view wraps a line wider than the window (K11), so the lines are looked for as running text.
+  flat_() { tr -s ' 
+' ' '; }
+  miss_() {  # $1 = lines that must be there, $2 = the output as running text: prints each line that is missing
+    fl_=$(cat "$2"); while IFS= read -r l_; do case "$fl_" in *"$l_"*) ;; *) printf '%s
+' "$l_" ;; esac; done < "$1"
+  }
+  grep -E '^ *(WARN:|FAIL:|! )' "$x/ka.out" | nrm a | sed 's/^ *//' | tr -s ' ' > "$x/w.a"; flat_ < "$x/k.s" | nrm b > "$x/w.b"
+  [ -s "$x/w.a" ] && [ -z "$(miss_ "$x/w.a" "$x/w.b")" ] && grep -q 'Codex runs a new or changed hook' "$x/k.s" \
     && pass "K4 nothing that needs you is hidden: every WARN, FAIL and ! line of the plain run, and the Codex trust note" \
-    || bad "K4 the compact view dropped a warning: $(grep -Fxvf "$x/w.b" "$x/w.a" | head -4)"
+    || bad "K4 the compact view dropped a warning: $(miss_ "$x/w.a" "$x/w.b" | head -4)"
   # K7: a yes given in advance has no question to answer d at, so the changes to your settings are listed.
   grep -q '^ *+ add .*command-guard.py' "$x/k.s" && grep -q '^ *~/.claude/settings.json' "$x/k.s" \
     && pass "K7 with the yes given in advance, the compact view still lists every change to your settings" \
@@ -1678,11 +1685,11 @@ if [ -n "$PY" ]; then
   # K9: a check that FAILs, plain (a) and compact (b): the same FAIL lines on the screen and the same exit code.
   for t_ in a b; do (cd "$x/p$t_" && git config core.hooksPath .git/hooks && mkdir -p .git/hooks \
     && printf '#!/bin/sh\necho some other tool\n' > .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit) || exit 2; done
-  kin_ a "" "" check; prc=$rc; grep -E '^ *FAIL:' "$x/k.out" | nrm a | sed 's/^ *//' > "$x/f.a"
-  kin_ b 1 "" check; strip < "$x/k.out" | nrm b | sed 's/^ *//' > "$x/f.b"
-  [ "$prc" = 1 ] && [ "$rc" = 1 ] && [ -s "$x/f.a" ] && ! grep -Fxvf "$x/f.b" "$x/f.a" | grep -q . && ! grep -q '^OK:' "$x/f.b" \
+  kin_ a "" "" check; prc=$rc; grep -E '^ *FAIL:' "$x/k.out" | nrm a | sed 's/^ *//' | tr -s ' ' > "$x/f.a"
+  kin_ b 1 "" check; strip < "$x/k.out" > "$x/f.s"; flat_ < "$x/f.s" | nrm b > "$x/f.b"
+  [ "$prc" = 1 ] && [ "$rc" = 1 ] && [ -s "$x/f.a" ] && [ -z "$(miss_ "$x/f.a" "$x/f.b")" ] && ! grep -q '^ *OK:' "$x/f.s" \
     && pass "K9 a failing check in the compact view shows every FAIL line of the plain one and exits 1" \
-    || bad "K9 compact check hid a FAIL or changed the exit code (rc $rc/$prc): $(grep -Fxvf "$x/f.b" "$x/f.a" | head -3)"
+    || bad "K9 compact check hid a FAIL or changed the exit code (rc $rc/$prc): $(miss_ "$x/f.a" "$x/f.b" | head -3)"
   # K10: uninstall, plain (a) and compact (b): the same exit code and the same files left behind.
   kin_ a "" 1 uninstall; prc=$rc
   kin_ b 1 1 uninstall
@@ -1691,6 +1698,23 @@ if [ -n "$PY" ]; then
     && [ "$(cd "$x/pa" && find . -path ./.git -prune -o -print | sort)" = "$(cd "$x/pb" && find . -path ./.git -prune -o -print | sort)" ] \
     && pass "K10 a compact uninstall leaves what a plain one does, with the same exit code" \
     || bad "K10 compact uninstall differs from plain (rc $rc/$prc): $(cd "$x/kb" && find . -maxdepth 2 | head -8 | tr '\n' ' ')"
+  # K11: a line wider than the window is broken at spaces and indented under its text, no word lost. A
+  # command to copy stays whole on a line of its own. Plain text is never wrapped.
+  long="  ~ update the rules in AGENTS.md (your PROJECT-CONFIG block is kept; anything else edited outside it is replaced: review with git diff AGENTS.md)"
+  cmdl="  NOTE: Codex is missing superpowers (planning, TDD and review skill library): codex plugin marketplace add obra/superpowers-marketplace && codex plugin add superpowers@superpowers-marketplace"
+  o=$(COLUMNS=80 AGENT_KIT_UI=1 AGENT_KIT_LIB=1 sh -c '. "$0"; UI=1; COMPACT=1; say "$1"; say "  ! $1"; say "$2"; say "  + short"' "$KIT/install.sh" "$long" "$cmdl" 2>/dev/null | strip)
+  op=$(COLUMNS=80 AGENT_KIT_LIB=1 sh -c '. "$0"; say "$1"; say "$2"' "$KIT/install.sh" "$long" "$cmdl" 2>/dev/null)
+  wide=$(printf '%s\n' "$o" | grep -v 'codex plugin' | awk 'length($0) > 79' | grep -c . || true)
+  [ "$wide" = 0 ] && [ "$(printf '%s\n' "$o" | grep -c 'update the rules')" = 2 ] \
+    && [ "$(printf '%s\n' "$o" | tr -s ' \n' ' ' | grep -o 'anything else edited outside it is replaced: review with git diff AGENTS.md)' | grep -c .)" = 2 ] \
+    && printf '%s\n' "$o" | grep -qx ' *codex plugin marketplace add obra/superpowers-marketplace && codex plugin add superpowers@superpowers-marketplace' \
+    && printf '%s\n' "$o" | grep -qx '  + short' && [ "$op" = "$long
+$cmdl" ] \
+    && [ "$(COLUMNS=80 AGENT_KIT_UI=1 AGENT_KIT_LIB=1 sh -c '. "$0"; UI=1; COMPACT=1; say "  WARN: PROJECT-CONFIG is still the empty placeholder. Without it the agent GUESSES this projects
+        build / test / lint commands. Fill it via the setup prompt - biggest win.
+  OK:   next"' "$KIT/install.sh" 2>/dev/null | strip | awk 'length($0) > 79 || length($0) < 30' | grep -vc 'OK:   next')" = 0 ] \
+    && pass "K11 a line wider than the window wraps at spaces with no word lost; a command stays whole; plain text is not wrapped" \
+    || bad "K11 wrapping wrong ($wide lines too wide): [$o]"
   # K5: the question. d lists what was hidden and asks again; in plain text d is only "not yes", as before.
   o=$(printf 'd\ny\n' | AGENT_KIT_UI=1 AGENT_KIT_LIB=1 sh -c '. "$0"; UI=1; COMPACT=1; has_tty() { return 0; }
         sec_begin "plan"; say "  + add one thing"; sec_end "One change" plan; confirm && echo SAID-YES' "$KIT/install.sh" 2>/dev/null | strip)
