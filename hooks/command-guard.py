@@ -23,7 +23,7 @@ It does its best to flag: `--no-verify` / `core.hooksPath` set via the CLI (anyw
 direct `.git/config` / `GIT_CONFIG_GLOBAL` writes; force/delete push; and destructive commands
 (`rm -rf`, `git reset --hard`, `git clean`, `curl|sh`). Needs python3.
 """
-import sys, json, re, shlex, argparse, os, posixpath
+import sys, json, re, shlex, argparse, os, posixpath, itertools
 
 WRAPPERS = {"timeout", "time", "nice", "nohup", "stdbuf", "xargs", "sudo", "doas",
             "env", "command", "builtin", "bash", "sh", "zsh", "exec"}
@@ -692,7 +692,7 @@ def _api_method(rest):
     # Short flags group: `-iftitle=x` is -i then -f title=x. Any letter but i takes the rest as its value
     # (`-H'If-None-Match: x'`), so only i's may come before the f.
     body = any(re.match(r"-i*[fF]", a)
-               or a.split("=", 1)[0] in ("--field", "--raw-field", "--input") for a in rest)
+               or a.split("=", 1)[0] in ("--field", "--raw-field", "--input", "--form") for a in rest)
     return "post" if body else "get"
 
 
@@ -707,29 +707,45 @@ def _api_pull_request(verb, rest):
         m = _api_method(rest)
         write = m in ("post", "put", "patch", "?")
         # A full URL names the same route: GitHub Enterprise and self-hosted GitLab put it under /api/vN.
-        paths = [re.sub(r"^(?:https?://[^/]+)?(?:/api/v\d+)?/", "", a) for a in ops]
+        strip = lambda a: re.sub(r"^(?:https?://[^/]+)?(?:/api/v\d+)?/", "", a)
+        paths = [strip(a) for a in ops]
         end = r"/?(?:\?.*)?"
         if verb == "gh":
             repo = r"(?:repos/[^/?]+/[^/?]+|repositories/[^/?]+)/pulls"
-            new, done, train = repo + end, repo + r"/[^/?]+/merge" + end, None
+            new, done, train, route = repo + end, repo + r"/[^/?]+/merge" + end, None, "pulls"
             create, noun = ("createpullrequest",), "pull request"
             merge = ("mergepullrequest", "enablepullrequestautomerge", "enqueuepullrequest")
         else:
             mr = r"projects/[^/?]+/merge_requests"
-            new, done = mr + end, mr + r"/[^/?]+/merge" + end
+            new, done, route = mr + end, mr + r"/[^/?]+/merge" + end, "merge_requests"
             train = r"projects/[^/?]+/merge_trains/merge_requests/[^/?]+" + end   # a POST adds it to the merge train
             create, merge, noun = ("mergerequestcreate",), ("mergerequestaccept",), "merge request"
+        merges = lambda p: (m in ("put", "?") and re.fullmatch(done, p)
+                            or m in ("post", "?") and train and re.fullmatch(train, p))
+        opens = lambda p: m in ("post", "?") and re.fullmatch(new, p)
         # The mutation's name sits anywhere: a field value, a glued -fquery=... A full URL strips to api/graphql.
         gql = any(p == "graphql" or p.endswith("/graphql") for p in paths)
-        # The endpoint filled in by the shell, whole or in part: on a write it could be any route, so it is
-        # held when it starts or ends with a variable, or names a pull request route around one.
-        # A flag's value is not the endpoint: `-X "$M"` is a method, `-f "$F"` a field.
+        # The endpoint filled in by the shell, whole or in part. One that starts with a variable could be any
+        # route. Otherwise each variable is tried as one segment, two, the route's noun and `merge`, and the
+        # endpoint is held only when some filling is a pull request route: `pulls/$PR/comments` never is.
+        # A variable the guard cannot delimit (nested, `$1`), or more than three, fails closed.
+        # A flag's value is not the endpoint: `-X "$M"` is a method, `-f "$F"` a field, and a group ending
+        # in a value-taking letter (`-iF "title=$T"`) takes the next token too.
+        # ponytail: a variable holding three or more segments (`repos/$X`) is not tried; add a candidate if
+        # such endpoints turn up.
         takes = ("-x", "--method", "-h", "--header", "-f", "--raw-field", "--field", "--input", "-q", "--jq",
-                 "-t", "--template", "-p", "--preview", "--hostname", "--cache")
-        unseen = any(re.search(r"[$`]", a) and (a[:1] in ("$", "`")
-                                                or re.search(r"[$`]", a.split("?")[0].rstrip("/").rsplit("/", 1)[-1])
-                                                or any(w in a for w in ("pulls", "merge_requests", "merge_trains", "merge")))
-                     for k, a in enumerate(low) if not a.startswith("-") and (k == 0 or low[k - 1] not in takes))
+                 "-t", "--template", "-p", "--preview", "--hostname", "--cache", "--form", "--placeholder", "--output")
+        filled, unseen = [], False
+        for k, a in enumerate(low):
+            if (a.startswith("-") or not re.search(r"[$`]", a)
+                    or k and (low[k - 1] in takes or re.fullmatch(r"-i*[xhfqtp]", low[k - 1]))):
+                continue
+            parts = re.split(r"\$\{[^{}$`]*\}|\$\([^()$`]*\)|\$[a-z_][a-z0-9_]*|`[^`$]*`", a)
+            if a[:1] in ("$", "`") or len(parts) > 4 or any(re.search(r"[$`]", s) for s in parts):
+                unseen = True
+                continue
+            for fill in itertools.product(("v", "v/v", route, "merge"), repeat=len(parts) - 1):
+                filled.append(strip("".join(s + f for s, f in zip(parts, fill + ("",)))))
         # A query read from a file or the shell, or a whole body in --input, may hold any mutation. A $ inside
         # a visible query is a GraphQL variable, so only a field value that starts with one counts: `query=$Q`,
         # or the whole field `-f "$Q"`, which may be query=... itself. `-f owner="$OWNER"` names its field.
@@ -738,12 +754,13 @@ def _api_pull_request(verb, rest):
                              or re.match(r"(?:-i*f=?|--(?:raw-)?field=)[@$`]", a)
                              or k and low[k - 1] in ("-f", "--field", "--raw-field") and a[:1] in ("@", "$", "`")
                              for k, a in enumerate(low))
-        if (m in ("put", "?") and any(re.fullmatch(done, p) for p in paths)
-                or m in ("post", "?") and train and any(re.fullmatch(train, p) for p in paths)
-                or write and unseen or hidden
-                or gql and any(w in a for a in low for w in merge)):
+        if any(merges(p) for p in paths + filled) or gql and any(w in a for a in low for w in merge):
             return verb + " api (merge a " + noun + ")", "merge"
-        if (m in ("post", "?") and any(re.fullmatch(new, p) for p in paths)
+        if write and unseen:
+            return verb + " api (an endpoint the guard cannot see)", "merge"
+        if hidden:
+            return verb + " api graphql (a query the guard cannot see)", "merge"
+        if (any(opens(p) for p in paths + filled)
                 or gql and any(w in a for a in low for w in create)):
             return verb + " api (create a " + noun + ")", "pr"
         return None
