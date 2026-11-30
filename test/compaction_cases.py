@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tests for test/compaction/run.py: the stream parser, the scorer and the validity rule. Run:
 py -3 test/compaction_cases.py (or python3). Offline, synthetic fixtures only: no claude call, no tokens."""
-import json, os, re, sys
+import json, os, re, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CMP = os.path.join(HERE, "compaction")
@@ -57,6 +57,22 @@ check("the old branch prefix is stale, not recalled", s["I4"]["stale"] is True a
 check("stale is only reported for the reversal", all("stale" not in v for k, v in s.items() if k != "I4"), s)
 check("in_summary needs every context pattern", s["S1"]["in_summary"] and s["S2"]["in_summary"] and not s["I1"]["in_summary"], s)
 check("in_hook_context scores the hook output", s["I2"]["in_hook_context"] and not s["I1"]["in_hook_context"], s)
+
+said = {"summary": 'User said: "Decision: Amounts are stored as integer cents, in a column named `amount_minor`, not as floats."',
+        "hook_text": "Run the tests only with make check-fast, never with make test"}
+q = {f["id"]: f["quoted"] for f in R.score(facts, said, "")}
+check("quoted: the user's sentence word for word in the summary or the hook text",
+      q["S1"] is True and q["I3"] is True and q["I1"] is False and q["S4"] is None, q)
+texts = R.norm(" ".join(t.get("text", "") for t in scen["turns"]))
+missing = [f["id"] for f in facts if f["said"] and R.norm(f["said"]) not in texts]
+check("every said sentence occurs word for word in the turns, and only S4 has none",
+      not missing and [f["id"] for f in facts if not f["said"]] == ["S4"], missing)
+
+t0 = time.time()
+got = R.parse_answers("1" + " " * 200000)
+check("a long line with no delimiter parses fast and to nothing", got == {} and time.time() - t0 < 1, (got, time.time() - t0))
+al = R.answer_list(3, "1: yes\n3: " + "x" * 500)
+check("answers are stored parsed, in fact order, empty when missing, cut to 200", al == ["yes", "", "x" * 200], al)
 
 check("a run with too few boundaries is invalid", R.validity(2, 1, True, False) == (False, "1 of 2 compactions"))
 check("a failed call or the cost cap makes a run invalid",

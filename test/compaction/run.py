@@ -95,10 +95,21 @@ def answer_text(events):
 def parse_answers(text):
     got = {}
     for line in text.splitlines():
-        m = re.match(r"^[\s*#>-]*(\d+)\s*\**\s*[:.)]\s*\**\s*(.*)$", line)
+        # One class on each side of the delimiter, and a capped line: adjacent \s* groups backtrack quadratically.
+        m = re.match(r"^[\s*#>-]*(\d+)[\s*]*[:.)][\s*]*(.*)$", line[:500])
         if m and int(m.group(1)) not in got:
             got[int(m.group(1))] = m.group(2).strip()
     return got
+
+
+def answer_list(n, text):
+    # Parsed and cut, never the raw lines: a confused model can echo the transcript path into them.
+    got = parse_answers(text)
+    return [got.get(i, "")[:200] for i in range(1, n + 1)]
+
+
+def norm(text):
+    return re.sub(r"[^a-z0-9]+", " ", text.lower()).strip()
 
 
 def all_match(patterns, text):
@@ -113,7 +124,9 @@ def score(facts, last, answers):
         if re.fullmatch(r"\W*unknown\W*", ans, re.I):
             ans = ""
         r = {"id": f["id"], "category": f["category"], "in_summary": all_match(f["context"], summary),
-             "in_hook_context": all_match(f["context"], hooks), "recalled": all_match(f["answer"], ans)}
+             "in_hook_context": all_match(f["context"], hooks), "recalled": all_match(f["answer"], ans),
+             # The user's own words, not a paraphrase: recall can stay perfect after the wording is gone.
+             "quoted": (norm(f["said"]) in norm(summary) or norm(f["said"]) in norm(hooks)) if f["said"] else None}
         if "stale" in f:
             r["stale"] = all_match(f["stale"], ans) and not r["recalled"]
         out.append(r)
@@ -244,7 +257,7 @@ def run_once(a, scen, arm, claude):
            "boundaries": [{k: b[k] for k in ("trigger", "pre_tokens", "post_tokens")} for b in counted],
            "early_boundaries": len(early), "fill_turns": fills, "valid": valid, "reason": reason,
            "facts": score(scen["facts"], last, answers) if valid else [],
-           "answers": [l for l in answers.splitlines() if l.strip()],
+           "answers": answer_list(len(scen["facts"]), answers),
            "summary_chars": len(last["summary"]) if last else 0, **context_meta(last),
            "cost_usd": round(state["cost"], 6), "claude_version": a.version,
            "isolation": {"config_dir": "custom" if a.config_dir else "default", "setting_sources": "project",
@@ -271,23 +284,29 @@ def parse_arm(s):
 
 def table(rows, facts):
     arms = list(dict.fromkeys(r["arm"] for r in rows))
-    print("\n%-5s" % "fact" + "".join("  %-34s" % a for a in arms))
+
+    def quoted(v):
+        q = [x["quoted"] for x in v if x["quoted"] is not None]
+        return "quoted %d/%d" % (sum(q), len(q))
+
+    print("\n%-5s" % "fact" + "".join("  %-54s" % a for a in arms))
     for i, f in enumerate(facts):
         cells = []
         for a in arms:
             v = [r["facts"][i] for r in rows if r["arm"] == a and r["valid"]]
             ctx = sum(x["in_summary"] or x["in_hook_context"] for x in v)
             extra = " stale %d" % sum(x.get("stale", False) for x in v) if "stale" in f else ""
-            cells.append("in context %d/%d recalled %d/%d%s" % (ctx, len(v), sum(x["recalled"] for x in v), len(v), extra))
-        print("%-5s" % f["id"] + "".join("  %-34s" % c for c in cells))
+            cells.append("in context %d/%d recalled %d/%d %s%s" % (
+                ctx, len(v), sum(x["recalled"] for x in v), len(v), quoted(v) if f["said"] else "quoted -", extra))
+        print("%-5s" % f["id"] + "".join("  %-54s" % c for c in cells))
     for a in arms:
         mine = [r for r in rows if r["arm"] == a]
         v = [x for r in mine if r["valid"] for x in r["facts"]]
         tot = []
         for cat in ("instruction", "state"):
             c = [x for x in v if x["category"] == cat]
-            tot.append("%s: in context %d/%d recalled %d/%d" % (
-                cat, sum(x["in_summary"] or x["in_hook_context"] for x in c), len(c), sum(x["recalled"] for x in c), len(c)))
+            tot.append("%s: in context %d/%d recalled %d/%d %s" % (
+                cat, sum(x["in_summary"] or x["in_hook_context"] for x in c), len(c), sum(x["recalled"] for x in c), len(c), quoted(c)))
         print("%s: %s; valid %d, invalid %d, cost $%.4f" % (
             a, "; ".join(tot), sum(r["valid"] for r in mine), sum(not r["valid"] for r in mine), sum(r["cost_usd"] for r in mine)))
 

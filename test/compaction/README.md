@@ -13,7 +13,7 @@ asked number of compactions has happened after the last scripted turn. The last 
 fact with every tool off, because the post-compaction message names the full transcript's path and a model
 with tools could just read it.
 
-Each fact gets two scores:
+Each fact gets three scores:
 
 - **in context**: the fact's patterns all match the summary the model received after the last compaction
   (the `user` event that follows the `compact_boundary` in the stream), or the output of a
@@ -21,6 +21,10 @@ Each fact gets two scores:
   `in_summary` and `in_hook_context`.
 - **recalled**: the model's answer line for that fact matches all its answer patterns. `UNKNOWN` or a
   missing line is not recalled. For the reversed instruction, `stale` means the answer gave the old value.
+- **quoted**: the user's own sentence for the fact (`said` in the scenario) is still in the summary or the
+  hook output word for word, ignoring case and punctuation. Recall can stay perfect while the user's wording
+  is already gone and only the model's paraphrase is left, and a hook that restores the user's words shows up
+  here first. S4 came from a file, not from the user, so it has no sentence and is never counted.
 
 A hook's output over 10,000 characters is flagged `hook_output_over_cap`: Claude Code then shows the model
 only a preview, so `in_hook_context` would overstate what it saw.
@@ -63,7 +67,7 @@ per arm. The exit status is 1 when any run was invalid; low recall is a result, 
 
 Every run is a real session of a dozen or more CLI calls. One Haiku run with two compactions cost about
 0.05 US dollars in the pilot (Claude Code 2.1.332); larger models cost several times that. The cost recorded
-is the last `total_cost_usd`, which is cumulative over the resumed session. This is not part of `test/run-tests.sh`. The offline checks of the
-parser and the scorer are, in `test/compaction_cases.py`.
+is the last `total_cost_usd`, which is cumulative over the resumed session. This is not part of
+`test/run-tests.sh`. The offline checks of the parser and the scorer are, in `test/compaction_cases.py`.
 
 Committed result files are append only: they are the measurement record.
