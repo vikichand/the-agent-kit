@@ -675,16 +675,18 @@ def _api_method(rest):
     """gh api / glab api: an explicit -X or --method wins, else a field or an input body makes it a POST."""
     method = None
     for k, a in enumerate(rest):
-        if a in ("-X", "--method"):
+        x = re.match(r"-i*X(.*)", a)   # -i is the only short flag without a value, so it alone groups: -iXPUT
+        if a == "--method" or x and not x.group(1):
             method = rest[k + 1].lower() if k + 1 < len(rest) else method
         elif a.startswith("--method="):
             method = a[9:].lower()
-        elif a.startswith("-X"):
-            method = re.sub(r"^=", "", a[2:].lower())   # -XPUT and -X=PUT
+        elif x:
+            method = re.sub(r"^=", "", x.group(1).lower())   # -XPUT and -X=PUT
     if method:
         return "?" if _unknown(method) else method
-    # Short flags group: `-iftitle=x` is -i then -f title=x, so an f among the letters is a field.
-    body = any((re.match(r"-[A-Za-z]*[fF]", a) and not a.startswith("--"))
+    # Short flags group: `-iftitle=x` is -i then -f title=x. Any letter but i takes the rest as its value
+    # (`-H'If-None-Match: x'`), so only i's may come before the f.
+    body = any(re.match(r"-i*[fF]", a)
                or a.split("=", 1)[0] in ("--field", "--raw-field", "--input") for a in rest)
     return "post" if body else "get"
 
@@ -712,17 +714,25 @@ def _api_pull_request(verb, rest):
             new, done = mr + end, mr + r"/[^/?]+/merge" + end
             train = r"projects/[^/?]+/merge_trains/merge_requests/[^/?]+" + end   # a POST adds it to the merge train
             create, merge, noun = ("mergerequestcreate",), ("mergerequestaccept",), "merge request"
-        gql = "graphql" in paths   # the mutation's name sits anywhere: a field value, a glued -fquery=...
-        # The endpoint itself filled in by the shell: on a write it could be any route, so it is held.
+        # The mutation's name sits anywhere: a field value, a glued -fquery=... A full URL strips to api/graphql.
+        gql = any(p == "graphql" or p.endswith("/graphql") for p in paths)
+        # The endpoint filled in by the shell, whole or in part: on a write it could be any route, so it is
+        # held when it starts or ends with a variable, or names a pull request route around one.
         # A flag's value is not the endpoint: `-X "$M"` is a method, `-f "$F"` a field.
         takes = ("-x", "--method", "-h", "--header", "-f", "--raw-field", "--field", "--input", "-q", "--jq",
                  "-t", "--template", "-p", "--preview", "--hostname", "--cache")
-        unseen = any(a[:1] in ("$", "`") for k, a in enumerate(low)
-                     if not a.startswith("-") and (k == 0 or low[k - 1] not in takes))
+        unseen = any(re.search(r"[$`]", a) and (a[:1] in ("$", "`")
+                                                or re.search(r"[$`]", a.split("?")[0].rstrip("/").rsplit("/", 1)[-1])
+                                                or any(w in a for w in ("pulls", "merge_requests", "merge_trains", "merge")))
+                     for k, a in enumerate(low) if not a.startswith("-") and (k == 0 or low[k - 1] not in takes))
         # A query read from a file or the shell, or a whole body in --input, may hold any mutation. A $ inside
-        # a visible query is a GraphQL variable, so only a field value that starts with one counts.
+        # a visible query is a GraphQL variable, so only a field value that starts with one counts: `query=$Q`,
+        # or the whole field `-f "$Q"`, which may be query=... itself. `-f owner="$OWNER"` names its field.
         hidden = gql and any(a == "--input" or a.startswith("--input=")
-                             or re.match(r"(?:-[a-z]*|--(?:raw-)?field=)?query=[@$`]", a) for a in low)
+                             or re.match(r"(?:-[a-z]*|--(?:raw-)?field=)?query=[@$`]", a)
+                             or re.match(r"(?:-i*f=?|--(?:raw-)?field=)[@$`]", a)
+                             or k and low[k - 1] in ("-f", "--field", "--raw-field") and a[:1] in ("@", "$", "`")
+                             for k, a in enumerate(low))
         if (m in ("put", "?") and any(re.fullmatch(done, p) for p in paths)
                 or m in ("post", "?") and train and any(re.fullmatch(train, p) for p in paths)
                 or write and unseen or hidden
