@@ -1,0 +1,14 @@
+{"type": "system", "subtype": "init"}
+{"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Read", "input": {}}]}}
+{"type": "user", "message": {"content": [{"type": "tool_result", "content": "log line"}]}}
+{"type": "system", "subtype": "hook_started", "hook_name": "SessionStart:compact", "hook_event": "SessionStart"}
+{"type": "system", "subtype": "hook_response", "hook_name": "SessionStart:compact", "hook_event": "SessionStart", "stdout": "MARK-ALPHA: report every 7 minutes", "exit_code": 0}
+{"type": "system", "subtype": "compact_boundary", "compact_metadata": {"trigger": "auto", "pre_tokens": 95000, "post_tokens": 12000}}
+{"type": "user", "message": {"content": [{"type": "text", "text": "This session is being continued. Summary: first summary, branches use wip/."}]}}
+{"type": "user", "message": {"content": [{"type": "tool_result", "content": "later tool output mentions amount_minor"}]}}
+{"type": "system", "subtype": "hook_started", "hook_name": "SessionStart:compact", "hook_event": "SessionStart"}
+{"type": "system", "subtype": "hook_response", "hook_name": "SessionStart:compact", "hook_event": "SessionStart", "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"SessionStart\", \"additionalContext\": \"MARK-BETA: never edit billing/ledger.py\"}}", "exit_code": 0}
+{"type": "system", "subtype": "compact_boundary", "compact_metadata": {"trigger": "auto", "pre_tokens": 97000, "post_tokens": 8000}}
+{"type": "user", "message": {"content": "This session is being continued. Summary: amounts in amount_minor; branches task/<topic>; regex dropped over nested quotes."}}
+{"type": "assistant", "message": {"content": [{"type": "text", "text": "zebra"}]}}
+{"type": "result", "subtype": "success", "is_error": false, "session_id": "sess-fixture", "total_cost_usd": 0.05, "num_turns": 3, "result": "zebra"}
