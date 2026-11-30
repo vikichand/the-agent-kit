@@ -25,7 +25,10 @@ See [`docs/branches-and-releases.md`](docs/branches-and-releases.md).
   your own Claude Code session that is one question; Codex, Antigravity and worker sessions are
   refused until you ask for the pull request or merge.
 - The guard also holds a pull request opened or merged through a tool's API command: `gh api`,
-  `glab api`, `az rest` and `az devops invoke`. A raw HTTP client such as `curl` is not covered.
+  `glab api`, `az rest` and `az devops invoke`. The check reads the command as typed and is best
+  effort: an endpoint, a method or a GraphQL query that comes from a file or a shell variable is
+  held because the guard cannot see it, while `pulls/$PR/comments` and other routes that cannot
+  open or merge are left alone. A raw HTTP client such as `curl` is not covered.
 - A project whose `.gitignore` is a link, a folder or unreadable is told to add the line by hand.
 - **A project install ignores `.claude/worktrees/`.** Claude Code creates its worktrees in that
   folder, and unignored they show up as untracked files. When nothing ignores it yet, `install` adds
@@ -46,8 +49,9 @@ See [`docs/branches-and-releases.md`](docs/branches-and-releases.md).
 - **A statement no longer counts as a request.** "I will create the pull request myself", "the docs
   say to open a pull request" and "I ran gh pr create and it failed" used to let a push or pull
   request through. They grant nothing now. Each rule stops at the end of its clause, so "it says all
-  checks passed, merge it" is still a request; a report and a request in the same clause cost one
-  question.
+  checks passed, merge it" is still a request. A list of actions is one clause ("I'll commit, push
+  and open the PR myself"), and after "the docs say to" the whole sentence is a report, so "it says
+  to push with tags, so push it" costs one question.
 
 ### Changed
 
