@@ -997,6 +997,13 @@ DETECTOR_CASES = [
     ("push again, I tried and it failed",           {"push"}),
     ("run gh pr create again, I ran it and it failed", {"push", "pr"}),
     ("I will push it on my own",                    set()),
+    # ...but a list of actions is one clause: a comma or `and` ends one only when a new subject follows
+    ("I'll commit, push and open the PR myself",    set()),
+    ("I will push it and merge it myself",          set()),
+    ("I'll commit and push myself",                 set()),
+    ("push it and I'll test it manually",           {"push"}),
+    ("the docs say to commit and push",             set()),
+    ("it said to commit, push and merge",           set()),
 ]
 
 # Antigravity's PreToolUse contract: {"toolCall": {"name", "args": {"CommandLine"}}, "lastUserInput"} in,

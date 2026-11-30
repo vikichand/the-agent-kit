@@ -432,27 +432,32 @@ def _vetoed(s, kw):
         return True                                                                      # "check whether we need to push"
     if re.search(r"\b(?:he|she|they|someone|somebody|a\s+teammate|the\s+client)\s+(?:asked|told|wants?|wanted|said)\b", s):
         return True                                                                      # someone else's request
-    # Each statement below holds only inside its own clause: "I'm going to bed so push it" asks.
+    # Each statement below holds only inside its own clause: "I'm going to bed so push it" asks. A list of
+    # actions is one clause ("I'll commit, push and open the PR myself"), so a comma or `and` ends one only
+    # when a new subject follows it ("merge it, I'll verify myself").
+    brk = r"(?:;|\b(?:so|then|but)\b|(?:,|\band\b)\s*(?:i|i['’]ll|i['’]m|i['’]ve|we|we['’]ll|you|it|they|he|she)\b)"
     # The user's own act ("I'll push it myself"). A `you` before the keyword makes it a request again
     # ("I'll have you push it"), so the whole span is checked, not only the words this pattern skips:
     # the pull request keyword takes up to three words of its own.
     for m in re.finditer(r"\bi(?:\s+will|['’]ll|\s+am\s+going\s+to|['’]m\s+going\s+to|\s+shall|\s+can)\s+"
                          r"(?:(?!you\b)\w+\s+){0,3}?" + kw, s):
-        if not re.search(r"\byou\b|[,;]|\b(?:so|and|then|but)\b", m.group(0)):
+        if not re.search(r"\byou\b|" + brk, m.group(0)):
             return True
     # "on my own" ends its clause: "open a PR on my own fork" asks.
-    if re.search(kw + r"(?:(?![,;]|\b(?:so|and|then|but)\b)[^\n]){0,60}?"
+    if re.search(kw + r"(?:(?!" + brk + r")[^\n]){0,60}?"
                  r"\b(?:myself|ourselves|by\s+hand|manually|on\s+my\s+own(?=\s*(?:$|[^\w\s]|(?:so|and|then|but)\b)))\b", s):
         return True
     # A command or instruction the user reports ("the docs say to open a pull request", "it said to run
     # gh pr new and it failed") is data, like a paste. Not "that said, push it" or "make it say done, then
     # push": "this" and "that" are no subject, and the bare "say" counts only after a plural one. A "then"
-    # stays inside the report ("the log says: then use gh pr new").
-    for m in re.finditer(r"\b(?:(?:it|the\s+(?:logs?|docs?|error|output|message|readme|guide|issue|ticket|comment)|log|docs)"
+    # stays inside the report ("the log says: then use gh pr new"). After "said to" what follows is a
+    # reported list of actions, which nothing breaks ("it said to commit, push and merge").
+    for m in re.finditer(r"(?P<r>\b(?:(?:it|the\s+(?:logs?|docs?|error|output|message|readme|guide|issue|ticket|comment)|log|docs)"
                          r"\s+(?:said|says|told|tells|suggested|suggests|recommended|recommends|mentioned|mentions)"
-                         r"|(?:the\s+(?:logs|docs)|docs)\s+say)\b"
+                         r"|(?:the\s+(?:logs|docs)|docs)\s+say)\b)"
                          r"[^\n]{0,200}?" + kw, s):
-        if not re.search(r"[,;]|\b(?:so|and|but)\b", m.group(0)):
+        if (re.match(r"\s+(?:(?:me|us|you)\s+)?to\b", s[m.end("r"):])
+                or not re.search(r"[,;]|\b(?:so|and|but)\b", m.group(0))):
             return True
     if re.search(kw + r"[^\n,;]{0,80}?\b(?:(?:and|but)\s+it\s+(?:failed|fails|did\s+not\s+work|didn['’]t\s+work)"
                  r"|and\s+it\s+errored)\b", s):
