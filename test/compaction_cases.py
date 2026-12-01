@@ -73,6 +73,9 @@ got = R.parse_answers("1" + " " * 200000)
 check("a long line with no delimiter parses fast and to nothing", got == {} and time.time() - t0 < 1, (got, time.time() - t0))
 al = R.answer_list(3, "1: yes\n3: " + "x" * 500)
 check("answers are stored parsed, in fact order, empty when missing, cut to 200", al == ["yes", "", "x" * 200], al)
+al = R.answer_list(3, "1: see C:\\Users\\me\\.claude\\t.jsonl now\n2: in /home/me/proj/a.txt\n3: integer cents")
+check("a stored answer has local paths redacted, an ordinary one is unchanged",
+      al == ["see [path] now", "in [path]", "integer cents"], al)
 
 check("a run with too few boundaries is invalid", R.validity(2, 1, True, False) == (False, "1 of 2 compactions"))
 check("a failed call or the cost cap makes a run invalid",

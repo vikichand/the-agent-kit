@@ -104,8 +104,9 @@ def parse_answers(text):
 
 def answer_list(n, text):
     # Parsed and cut, never the raw lines: a confused model can echo the transcript path into them.
+    # The row is committed, so a path the model still echoes is redacted too; score() reads the raw text.
     got = parse_answers(text)
-    return [got.get(i, "")[:200] for i in range(1, n + 1)]
+    return [re.sub(r"[A-Za-z]:[\\/]\S+|/(?:Users|home)/\S+", "[path]", got.get(i, ""))[:200] for i in range(1, n + 1)]
 
 
 def norm(text):
