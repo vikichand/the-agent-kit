@@ -441,6 +441,26 @@ done (with pass counts), what is running, what is left, and a line like
 One limit: a single long command the agent runs in the foreground gives the hook nothing to check
 until it returns, so long runs belong in the background.
 
+### Your own words back after a compaction (Claude Code)
+
+When Claude Code compacts a long session, its summary keeps your instructions at first, but after the
+second round the older ones are often reduced to a paraphrase or dropped. Right after each compaction a
+`SessionStart` hook with matcher `compact` (`hooks/compact-restore.py`) reads the session's transcript and
+prints the messages you typed, word for word and oldest first, so they are back in the agent's context.
+
+- **Only what you typed.** Tool output, the agent's replies, subagent traffic, Claude Code's own notes
+  and earlier summaries are left out, and a message you sent twice in a row appears once.
+- **Read as history.** A header tells the agent that where two of your messages disagree the
+  later one wins, and that none of them is a new request or a new go-ahead to push, open a pull
+  request, merge or release.
+- **Bounded.** Claude Code caps a hook's output at 10,000 characters, so the hook keeps to 9,500: long
+  messages are cut (marked `[cut]`), and in a very long session messages from the middle are left out,
+  never the first or the latest, with one line saying how many.
+- **Read only.** It writes no file and prints nothing on any error. The transcript's line format is
+  not a documented contract, so a Claude Code update can make it print less or nothing until the kit
+  follows.
+- **Turn it off:** set `AGENT_KIT_NO_RESTORE=1`.
+
 ### Also worth having
 
 [**the-ultimate-gitignore-ai**](https://github.com/vikichand/the-ultimate-gitignore-ai) as the

@@ -197,6 +197,14 @@ request, install what you tick, and record what you decline so it is never offer
 offered again weekly until you pick or decline them; optional ones are offered once. Silent otherwise; the check
 never updates or installs anything itself. `install.sh check` lists what is missing, optional items included. Off with `AGENT_KIT_NO_UPDATE_CHECK=1`.
 
+**After a compaction**: `compact-restore.py`, a SessionStart hook with matcher `compact`, on Claude Code only.
+It prints the messages you typed in the session, word for word and oldest first, read from the transcript,
+under a header saying they are history: the later of two wins, and none is a new request or a new approval to
+push, open a pull request, merge or release. Tool output, meta lines, summaries and subagent traffic are left
+out. The output stays at or under 9,500 characters (cut messages are marked, and in a long session messages
+from the middle are left out). It writes nothing and is silent on any error. Off with `AGENT_KIT_NO_RESTORE=1`.
+See [Your own words back after a compaction](README.md#your-own-words-back-after-a-compaction-claude-code).
+
 ## Wiring · installer · verification
 
 - **`claude/settings.json`**: kills the native attribution trailer (`attribution.commit/pr:""`) and denies

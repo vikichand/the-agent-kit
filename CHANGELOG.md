@@ -13,6 +13,13 @@ See [`docs/branches-and-releases.md`](docs/branches-and-releases.md).
 
 ### Added
 
+- **Your own words come back after a compaction (Claude Code).** Right after Claude Code compacts a
+  session, a new `SessionStart` hook prints the messages you typed in it, word for word and oldest
+  first, so instructions the summary thinned out are back in context. A header tells the agent the
+  later of two messages wins and that none of them is a new request or a new approval to push, open
+  a pull request, merge or release. Long messages are cut and, in a long session, messages from the
+  middle are left out, so the output stays under Claude Code's 10,000 character cap for a hook. Run
+  `install.sh` to wire it in; turn it off with `AGENT_KIT_NO_RESTORE=1`.
 - **The guard holds Azure DevOps and GitLab pull requests like GitHub's.** An agent could open or
   complete a pull request with `az` or `glab` without being asked. Now `az repos pr create` and
   `glab mr create` need you to have asked for a pull request that turn, and `glab mr merge`,
