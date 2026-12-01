@@ -2,7 +2,7 @@
 """the-agent-kit compaction restore: after a compaction, put the user's own messages back in context.
 
 A Claude Code SessionStart hook with matcher `compact`. A compaction summary keeps the user's
-instructions at first, but after the second round older messages are thinned to a paraphrase or lost.
+instructions at first, but after later rounds older messages can be thinned to a paraphrase or lost.
 This reads the session transcript and prints every message the user typed, word for word and oldest
 first, under a header that says they are history: where two disagree the later one wins, and none of
 them is a new request or a new approval to push, open a pull request, merge or release.

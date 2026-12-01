@@ -443,8 +443,8 @@ until it returns, so long runs belong in the background.
 
 ### Your own words back after a compaction (Claude Code)
 
-When Claude Code compacts a long session, its summary keeps your instructions at first, but after the
-second round the older ones are often reduced to a paraphrase or dropped. Right after each compaction a
+When Claude Code compacts a long session, its summary keeps your instructions at first, but after
+later rounds the older ones can be reduced to a paraphrase or dropped. Right after each compaction a
 `SessionStart` hook with matcher `compact` (`hooks/compact-restore.py`) reads the session's transcript and
 prints the messages you typed, word for word and oldest first, so they are back in the agent's context.
 
