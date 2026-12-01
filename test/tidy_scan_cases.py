@@ -11,7 +11,8 @@ import tempfile
 import time
 
 SCRIPT = pathlib.Path(__file__).resolve().parents[1] / "hooks/tidy-scan.py"
-TMP = pathlib.Path(tempfile.mkdtemp(prefix="tidy-test-"))
+# resolve(): git names a worktree by its long path, and a Windows temp folder can arrive as an 8.3 short name.
+TMP = pathlib.Path(tempfile.mkdtemp(prefix="tidy-test-")).resolve()
 HOME = TMP / "home"
 HOME.mkdir()
 ENV = dict(os.environ, HOME=str(HOME), USERPROFILE=str(HOME), GIT_CONFIG_GLOBAL=os.devnull,
