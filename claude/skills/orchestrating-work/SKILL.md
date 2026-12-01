@@ -55,6 +55,8 @@ A worker gets the outcome, not line-by-line steps:
 - **Escalate when**: it meets ambiguity, needs to touch out-of-scope files, or the checks cannot pass
   without changing what they expect. It stops and reports instead of deciding.
 - **Return**: what changed, the evidence, assumptions made, deviations, and anything unresolved.
+- **No advisor** unless the brief asks for one. Each advisor call re-reads the whole conversation
+  uncached, so an inherited advisor is the dearest call a worker can make.
 
 **Name the model and effort on every dispatch.** An unnamed worker inherits the lead's model and, on
 that model, the lead's effort, which is the most expensive combination in the session (Claude Code's Agent tool takes
@@ -72,7 +74,8 @@ at lower effort.
 | Review or judge | the top tier at medium, told to report everything it finds while the lead filters |
 
 A lookup worker needs facts, not the project's rules: use a read-only agent type that skips them where
-the tool has one (Claude Code's Explore). Codex seldom delegates on its own, so ask for the worker
+the tool has one (Claude Code's Explore). Explore runs on the lead's model unless the dispatch names
+one, so name the small tier there too. Codex seldom delegates on its own, so ask for the worker
 explicitly there.
 
 ## 3. Freeze the contract before fanning out
