@@ -197,6 +197,14 @@ request, install what you tick, and record what you decline so it is never offer
 offered again weekly until you pick or decline them; optional ones are offered once. Silent otherwise; the check
 never updates or installs anything itself. `install.sh check` lists what is missing, optional items included. Off with `AGENT_KIT_NO_UPDATE_CHECK=1`.
 
+**After a compaction**: `compact-restore.py`, a SessionStart hook with matcher `compact`, on Claude Code only.
+It prints the messages you typed in the session, word for word and oldest first, read from the transcript,
+under a header saying they are history: the later of two wins, and none is a new request or a new approval to
+push, open a pull request, merge or release. Tool output, meta lines, summaries and subagent traffic are left
+out. The output stays at or under 9,500 characters (cut messages are marked, and in a long session messages
+from the middle are left out). It writes nothing and is silent on any error. Off with `AGENT_KIT_NO_RESTORE=1`.
+See [Your own words back after a compaction](README.md#your-own-words-back-after-a-compaction-claude-code).
+
 ## Wiring · installer · verification
 
 - **`claude/settings.json`**: kills the native attribution trailer (`attribution.commit/pr:""`) and denies
@@ -205,6 +213,8 @@ never updates or installs anything itself. `install.sh check` lists what is miss
   one stalled unattended runs, and the agent is expected to judge dependencies and secrets itself.
   Ordinary work is deliberately untouched: file/folder creation, builds, tests, and dev servers never prompt.
   **`git commit`, `git push`, and `gh pr create` are gated by the command-guard, not a static `ask` rule**
+  (so are the Azure DevOps and GitLab commands that open or complete a pull request: `az repos pr create`,
+  `az repos pr update --status completed` or with auto-complete on, `glab mr create`, `glab mr merge`)
   (they were removed from the ask list): a `UserPromptSubmit` hook records which git-writes the user's *own*
   message authorized that turn, and the guard emits `allow` for exactly those, `deny` otherwise - so the agent
   never writes to git on its own, "commit this" is not permission to push, and the grant resets every message.
@@ -240,8 +250,10 @@ never updates or installs anything itself. `install.sh check` lists what is miss
   kit after one yes, each project block kept, a lean project left lean, a moved or deleted one dropped and named) · `uninstall` (the project it runs in, then the machine, then `~/.the-agent-kit`;
   what you changed stays, and the folder stays while a hook you changed still runs the guard from it) ·
   `check` (doctor, with one line on orphaned MCP processes) · `tidy` (list orphaned MCP trees, `--kill` to end them).
-  In a terminal it shows the kit's banner, numbered steps, coloured lines and a spinner beside silent waits;
-  an agent or a pipe gets the same text plain, and the decoration goes to stderr (`NO_COLOR`, `AGENT_KIT_UI`).
+  In a terminal it shows the kit's banner and numbered steps, each stage one titled line with a spinner and
+  a count; warnings are never folded away and `d` at the question lists every change. Long lines wrap to the
+  window, at most 120 wide, never inside a word. An agent or a pipe gets every line as plain text, and so does an agent's shell
+  on a terminal (`AGENT_KIT_UI=full` for every line in colour, `=0` for plain, `NO_COLOR`).
   Install, update and uninstall each end with a check. The older names (`--setup`, `--update`, `--update-rules`,
   `--undo`, `--extension`, `--global`, `--check`, `--project`, `--tidy`) are gone and stop with the usage line. Never overwrites;
   detects a working Python; writes your settings only after you say yes, with a backup first.

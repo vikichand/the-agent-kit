@@ -46,6 +46,7 @@ AG_GLOB = ("code-correctness", "tests")
 # the current kit's a record entry may name; test/shipped_history.py fails a release that forgets one.
 RETIRED_FILES = ("claude/skills/generating-reports/design.md",)   # 0.5.0 moved it to references/
 AG_HOOK_KEY = "the-agent-kit"
+GITIGNORE = (b"# Claude Code creates worktrees here (added by the-agent-kit)", b".claude/worktrees/")
 # hooks.json is committed, and Antigravity runs a hook through `sh -c` on Unix and `cmd /c` on Windows, so
 # the one command tries each interpreter in turn: `py -3` (fastest on Windows), `python3` (Unix, the Store
 # alias), `python` (conda). A later one runs only when the one before it fails to start or crashes, and
@@ -510,7 +511,70 @@ def plan(pj, action, record):
                 data[AG_HOOK_KEY] = pj.ag_entry()
                 changes.append(("~", "bring the command guard in %s to the kit's entry (Antigravity)" % rel))
             entries.append({"kind": "agentry", "path": rel, "key": AG_HOOK_KEY})
+    plan_gitignore(pj, action, changes, (record or {}).get("gitignore") == "added")
     return changes, entries
+
+
+def kit_lines_at(ls):
+    """Where the kit's two .gitignore lines start among lines `ls`, or None."""
+    return next((i for i in range(len(ls) - 1) if ls[i].rstrip(b"\r\n") == GITIGNORE[0]
+                 and ls[i + 1].rstrip(b"\r\n") == GITIGNORE[1]), None)
+
+
+def gitignore_has_kit_lines(pj):
+    """The kit's lines are in a regular .gitignore: an install added them, perhaps one from before the
+    record kept the key, so the record must say so for a later deletion to count as the project's no."""
+    p = pj.p(".gitignore")
+    if pj.escapes(".gitignore") or not os.path.isfile(p):
+        return False
+    try:
+        return kit_lines_at(read_bytes(p).splitlines(True)) is not None
+    except OSError:
+        return False                     # unreadable: plan_gitignore has already said to add the line by hand
+
+
+def plan_gitignore(pj, action, changes, added_before=False):
+    """Claude Code makes its worktrees under .claude/worktrees/; unignored, they can be committed by accident.
+    The marker comment is the record (no entry): without it the ignore line is the user's, and stays.
+    added_before: the project record says an install added the lines, so lines now gone were deleted by
+    hand, and that deletion is the project's no."""
+    rel, p = ".gitignore", pj.p(".gitignore")
+    ls, at, odd = [], None, None         # its lines, where the kit's two lines start, why it cannot be used
+    if not pj.escapes(rel) and os.path.isfile(p):
+        try:
+            ls = read_bytes(p).splitlines(True)
+        except OSError:
+            odd = ".gitignore could not be read: add .claude/worktrees/ to it by hand"
+        at = kit_lines_at(ls)
+    elif not pj.escapes(rel) and os.path.exists(p):
+        odd = ".gitignore is not a file: add .claude/worktrees/ to your ignore rules by hand"
+    if action == "uninstall":
+        if at is not None:
+            rest = b"".join(ls[:at] + ls[at + 2:])
+            if rest.strip():
+                pj.writes[rel] = rest
+            else:
+                pj.deletes.append(rel)   # nothing of the project's left: the kit created it
+            changes.append(("-", "remove .claude/worktrees/ from .gitignore (the kit added it)"))
+        return
+    if at is not None or added_before:   # added before: a later !.claude/worktrees/ is the project's choice
+        return
+    try:
+        r = subprocess.run(["git", "-C", pj.root, "check-ignore", "-q", "--", ".claude/worktrees/probe"], capture_output=True)
+    except OSError:
+        return                           # no git: nothing to ignore for
+    if r.returncode != 1:                # 0: ignored already, by any ignore file; else git cannot say
+        return
+    if pj.escapes(rel):
+        pj.notes.append(".gitignore is a link: add .claude/worktrees/ to it by hand"); return
+    if odd:
+        pj.notes.append(odd); return
+    old = read_bytes(p) if os.path.isfile(p) else b""
+    nl = b"\r\n" if b"\r\n" in old else b"\n"
+    if old and not old.endswith(b"\n"):
+        old += nl
+    pj.writes[rel] = old + nl.join(GITIGNORE) + nl
+    changes.append(("+", "add .claude/worktrees/ to .gitignore (Claude Code creates worktrees there; unignored they show as untracked files)"))
 
 
 def valid(pj, e, allowed):
@@ -657,6 +721,13 @@ def main():
         return 1
     if kept:
         rec = {"version": 1, "kit_time": a.kit_time or rec_time, "entries": kept}
+        # Kept while it was there, or set when this install's addition landed; never by an uninstall, which
+        # takes the lines out (an older kit's reader looks only at entries and kit_time).
+        gi = pj.writes.get(".gitignore")
+        if action == "install" and ((record or {}).get("gitignore") == "added"
+                                    or (gi is not None and pj.current(".gitignore") == sha(gi))
+                                    or gitignore_has_kit_lines(pj)):
+            rec["gitignore"] = "added"
         write_atomic(rec_path, (json.dumps(rec, indent=1) + "\n").encode("utf-8"))
     elif os.path.exists(rec_path):
         os.remove(rec_path)

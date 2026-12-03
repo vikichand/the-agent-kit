@@ -163,6 +163,11 @@ kit's own checkout, it sets up the machine only):
 
 Every run, the first one or a later one, brings the project to the kit you are installing from. It
 takes out what the old kit wrote and the new one no longer ships, then writes the new kit's files.
+It also adds `.claude/worktrees/` to the project's `.gitignore` when nothing ignores that folder yet,
+under a comment that names the kit: Claude Code creates its worktrees there, and unignored they show
+up as untracked files. `uninstall` takes those two lines out again and leaves an ignore line you
+wrote yourself alone. To opt out, delete the two lines: the project's record remembers the kit added
+them once, and later installs leave your `.gitignore` as you left it.
 `.agents/the-agent-kit.json`, committed with the project, records each file the kit wrote and a
 fingerprint of it:
 - **The kit's own files** (the rules, skills, launcher) are replaced, even if edited, and nothing you
@@ -300,11 +305,47 @@ project is behind.
 
 ### What you see while it runs
 
-In a terminal the installer shows the kit's banner, numbers its steps (this machine, this project,
-your other projects, the check), colours each line by what it says and spins beside the waits that
-print nothing, such as the download. It ends on one line: done, nothing changed, or what needs you.
+In a terminal the installer shows the kit's banner and numbers its steps (this machine, this project,
+your other projects, the check). Each stage is one line: a spinner and a title while it works, then a
+tick, what was done and a count. It ends on one line: done, nothing changed, or what needs you.
 
-| What you see | Meaning |
+```text
+> Step 1 of 3  This machine
+  + Kit copied to ~/.the-agent-kit
+  + Changes to your settings, git hooks and skills  31 changes
+? Apply these changes? [y/N, or d to list every one]
+  + Applied, and checked that everything is in place
+> Step 2 of 3  This project
+  + /path/to/project  40 added / 1 unchanged
+> Step 3 of 3  Check
+  ! Checked the guard, the hooks and the rules  30 passed / 2 notes / 1 warning
+      WARN: PROJECT-CONFIG is still the empty placeholder. ...
+```
+
+This is a view and nothing else: the installer does, asks and writes exactly what it did. Three things
+keep the short view honest:
+
+- **What needs you is never folded away.** Every line starting `!`, every `WARN` and every `FAIL` is
+  printed under its stage's title. So is anything the installer left for you (a hook to merge by hand,
+  a setting you changed and it kept, rules it replaced that you should review), where the backups
+  are, and the Codex note about trusting a changed hook.
+- **You can read every change before you agree.** Answer `d` at the question and it lists them all,
+  then asks again. Only `y` is a yes. When there is nobody to ask, or the yes was given in advance
+  with `AGENT_KIT_APPLY=1`, the changes to your settings are listed without asking.
+- **A stage that fails prints everything it was holding.**
+
+A line wider than the window (or than 120 characters) is broken at a space and continued under its
+text. A command that a `NOTE` from the check suggests is put on a line of its own and not broken, so
+it can be copied. Any other long line breaks at a space, which can fall inside a path that has one.
+A word is never split: one longer than the window (a long path, a link) gets a line to itself. When
+a stage's title and its counts do not fit on one line, the counts go on the line below.
+
+An agent, a pipe or a script gets every line as plain text with no colour and no banner, because
+agents read that text. That holds when an agent's tool gives its shell a terminal: a Claude Code,
+Codex or Antigravity session is recognised and gets the plain text. To get every line in a terminal
+too, in colour:
+
+| What you see with every line shown | Meaning |
 |---|---|
 | green `+` | added |
 | amber `~` | updated |
@@ -313,15 +354,14 @@ print nothing, such as the download. It ends on one line: done, nothing changed,
 | dim line starting `=` | already as it should be |
 | `OK` / `NOTE` / `WARN` / `FAIL` | the check's verdict on one thing; only `FAIL` needs you |
 
-An agent, a pipe or a script gets the same lines as plain text with no colour and no banner, because
-agents read that text. The colour never changes a line's words, and the banner, step headers and
-spinner go to stderr.
-
 | Setting | Effect |
 |---|---|
-| `NO_COLOR=1` | keeps the layout, drops the colour ([no-color.org](https://no-color.org)) |
+| `AGENT_KIT_UI=full` | every line, in colour |
 | `AGENT_KIT_UI=0` | plain text, even in a terminal |
-| `AGENT_KIT_UI=1` | styled text without a terminal (no spinner) |
+| `AGENT_KIT_UI=1` | the short view without a terminal (no spinner) |
+| `NO_COLOR=1` | keeps the layout, drops the colour ([no-color.org](https://no-color.org)) |
+
+`uninstall` always lists every item it will remove. `--help`, `--print` and `tidy` are never styled.
 
 The dots and ticks are drawn only where the terminal is known to show them (a UTF-8 locale, Windows
 Terminal, Git Bash, VS Code, the macOS terminals); elsewhere they fall back to plain characters.
@@ -400,6 +440,26 @@ done (with pass counts), what is running, what is left, and a line like
 
 One limit: a single long command the agent runs in the foreground gives the hook nothing to check
 until it returns, so long runs belong in the background.
+
+### Your own words back after a compaction (Claude Code)
+
+When Claude Code compacts a long session, its summary keeps your instructions at first, but after
+later rounds the older ones can be reduced to a paraphrase or dropped. Right after each compaction a
+`SessionStart` hook with matcher `compact` (`hooks/compact-restore.py`) reads the session's transcript and
+prints the messages you typed, word for word and oldest first, so they are back in the agent's context.
+
+- **Only what you typed.** Tool output, the agent's replies, subagent traffic, Claude Code's own notes
+  and earlier summaries are left out, and a message you sent twice in a row appears once.
+- **Read as history.** A header tells the agent that where two of your messages disagree the
+  later one wins, and that none of them is a new request or a new go-ahead to push, open a pull
+  request, merge or release.
+- **Bounded.** Claude Code caps a hook's output at 10,000 characters, so the hook keeps to 9,500: long
+  messages are cut (marked `[cut]`), and in a very long session messages from the middle are left out,
+  never the first or the latest, with one line saying how many.
+- **Read only.** It writes no file and prints nothing on any error. The transcript's line format is
+  not a documented contract, so a Claude Code update can make it print less or nothing until the kit
+  follows.
+- **Turn it off:** set `AGENT_KIT_NO_RESTORE=1`.
 
 ### Also worth having
 
@@ -824,8 +884,16 @@ unchanged, and a value you set yourself is kept); the command guard carries
 field), so a guard that crashes, times out or cannot start blocks the command instead of letting it through
 (`check` tells you when Python is missing; fix that from your own terminal, the agent cannot). To opt out
 of a field the kit sets on its hook, set it to the value you want: an install never overwrites a value, only
-adds a missing one. It refuses `git push`, `gh pr create` and `gh pr merge` *unless your own message
-that turn asked for it* (a one-time, turn-scoped grant, below), and denies `--no-verify`/force, setting
+adds a missing one. It refuses `git push`, opening a pull request and merging one *unless your own
+message that turn asked for it* (a one-time, turn-scoped grant, below). That covers GitHub
+(`gh pr create`, `gh pr merge`), Azure DevOps (`az repos pr create`, and `az repos pr update` when it
+completes the pull request or turns on auto-complete) and GitLab (`glab mr create`, `glab mr merge`),
+and the same act done through a tool's API command (`gh api`, `glab api`, `az rest`,
+`az devops invoke`). That check reads the command as typed and is best effort: an endpoint, a
+method or a GraphQL query that comes from a file or a shell variable is held because the guard
+cannot see it, and a raw HTTP client such as `curl` is not covered. A statement is not a request:
+"I will open the pull request myself" or "the docs say to open a pull request" grants nothing.
+It denies `--no-verify`/force, setting
 `core.hooksPath`, and writes to `.git/hooks`, `.git/config`, `.claude/settings.json` and `~/.the-agent-kit`.
 It ships no ask rules. On Codex it sets `approval_policy=on-request` with `approvals_reviewer=auto_review`
 and `sandbox_mode=workspace-write`: what the sandbox refuses goes to Codex's reviewer agent, never to you,

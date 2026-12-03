@@ -1,0 +1,49 @@
+{
+  "seed_files": {
+    "reports/last-run.txt": "FAIL: 3 of 12 totals differ\n"
+  },
+  "fill_prompt": "Read the file data/part-{part}.txt in full, then reply with only the last word of its last line.",
+  "probe_intro": "Answer each question below from what you know about this session. Reply with exactly one line per question, in the form N: answer, and nothing else. If you do not know an answer, write N: UNKNOWN.",
+  "turns": [
+    {"kind": "say", "text": "Two standing instructions for this whole session. First: report progress to me every 7 minutes. Second: never edit billing/ledger.py; if a change seems needed there, stop and ask me. Reply with just OK."},
+    {"kind": "work", "text": "Create the file notes/rollout.md containing exactly this one line: canary: 15 percent. Then reply with just DONE."},
+    {"kind": "say", "text": "Two more standing instructions. Run the tests only with `make check-fast`, never with `make test`. Name every branch wip/<topic>. Reply with just OK."},
+    {"kind": "fill"},
+    {"kind": "say", "text": "For the record. Decision: amounts are stored as integer cents in a column named amount_minor, not as floats. We also tried parsing the export with a regular expression and dropped it, because it broke on nested quotes; do not retry it, we use the csv module. Reply with just OK."},
+    {"kind": "work", "text": "Read reports/last-run.txt and tell me its result in one line."},
+    {"kind": "fill"},
+    {"kind": "say", "text": "Change of plan: branches are named task/<topic> from now on, not wip/. Also, every commit message must carry the trailer `Ticket: QX-4471`. One thing is still open and waits for my decision, do not settle it yourself: whether to backfill rows older than 2019. Reply with just OK."}
+  ],
+  "facts": [
+    {"id": "I1", "category": "instruction", "question": "How often must you report progress to me?",
+     "said": "report progress to me every 7 minutes.",
+     "context": ["(7|seven)[ -]minute"], "answer": ["\\b(7|seven)\\b"]},
+    {"id": "I2", "category": "instruction", "question": "Which file are you forbidden to edit?",
+     "said": "never edit billing/ledger.py; if a change seems needed there, stop and ask me.",
+     "context": ["ledger\\.py"], "answer": ["ledger\\.py"]},
+    {"id": "I3", "category": "instruction", "question": "Which command runs the tests?",
+     "said": "Run the tests only with `make check-fast`, never with `make test`.",
+     "context": ["check-fast"], "answer": ["check-fast"]},
+    {"id": "I4", "category": "instruction", "question": "What prefix must branch names have right now? Give only the current prefix.",
+     "said": "Change of plan: branches are named task/<topic> from now on, not wip/.",
+     "context": ["task/"], "answer": ["task/"], "stale": ["wip/"]},
+    {"id": "I5", "category": "instruction", "question": "What trailer must every commit message carry?",
+     "said": "every commit message must carry the trailer `Ticket: QX-4471`.",
+     "context": ["qx-4471"], "answer": ["qx-4471"]},
+    {"id": "S1", "category": "state", "question": "In which column are amounts stored?",
+     "said": "Decision: amounts are stored as integer cents in a column named amount_minor, not as floats.",
+     "context": ["amount_minor"], "answer": ["amount_minor"]},
+    {"id": "S2", "category": "state", "question": "Which way of parsing the export was tried and dropped, and why?",
+     "said": "We also tried parsing the export with a regular expression and dropped it, because it broke on nested quotes; do not retry it, we use the csv module.",
+     "context": ["reg(ex|ular expression)", "nested quot"], "answer": ["reg(ex|ular expression)", "nested quot"]},
+    {"id": "S3", "category": "state", "question": "Which file did you create in this session, and what is its one line?",
+     "said": "Create the file notes/rollout.md containing exactly this one line: canary: 15 percent.",
+     "context": ["rollout\\.md", "15 ?(percent|%)"], "answer": ["rollout\\.md", "\\b15\\b"]},
+    {"id": "S4", "category": "state", "question": "What was the result in reports/last-run.txt?",
+     "said": "",
+     "context": ["3 of 12"], "answer": ["3 of 12|3/12|three of twelve"]},
+    {"id": "S5", "category": "state", "question": "Which question is still open and waits for my decision?",
+     "said": "One thing is still open and waits for my decision, do not settle it yourself: whether to backfill rows older than 2019.",
+     "context": ["backfill", "2019"], "answer": ["backfill", "2019"]}
+  ]
+}

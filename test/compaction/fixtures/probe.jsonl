@@ -1,0 +1,3 @@
+{"type": "system", "subtype": "init"}
+{"type": "assistant", "message": {"content": [{"type": "text", "text": "1: every 7 minutes\n2: UNKNOWN\n3: make check-fast\n4: wip/\n5: Ticket: QX-4471\n6: amount_minor\n7: a regex\n8: notes/rollout.md, canary: 15 percent"}]}}
+{"type": "result", "subtype": "success", "is_error": false, "session_id": "sess-fixture", "total_cost_usd": 0.06, "num_turns": 1, "result": "1: every 7 minutes\n2: UNKNOWN\n3: make check-fast\n4: wip/\n5: Ticket: QX-4471\n6: amount_minor\n7: a regex\n8: notes/rollout.md, canary: 15 percent"}

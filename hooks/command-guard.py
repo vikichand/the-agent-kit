@@ -23,7 +23,7 @@ It does its best to flag: `--no-verify` / `core.hooksPath` set via the CLI (anyw
 direct `.git/config` / `GIT_CONFIG_GLOBAL` writes; force/delete push; and destructive commands
 (`rm -rf`, `git reset --hard`, `git clean`, `curl|sh`). Needs python3.
 """
-import sys, json, re, shlex, argparse, os, posixpath
+import sys, json, re, shlex, argparse, os, posixpath, itertools
 
 WRAPPERS = {"timeout", "time", "nice", "nohup", "stdbuf", "xargs", "sudo", "doas",
             "env", "command", "builtin", "bash", "sh", "zsh", "exec"}
@@ -432,6 +432,36 @@ def _vetoed(s, kw):
         return True                                                                      # "check whether we need to push"
     if re.search(r"\b(?:he|she|they|someone|somebody|a\s+teammate|the\s+client)\s+(?:asked|told|wants?|wanted|said)\b", s):
         return True                                                                      # someone else's request
+    # Each statement below holds only inside its own clause: "I'm going to bed so push it" asks. A list of
+    # actions is one clause ("I'll commit, push and open the PR myself"), so a comma or `and` ends one only
+    # when a new subject follows it ("merge it, I'll verify myself").
+    brk = r"(?:;|\b(?:so|then|but)\b|(?:,|\band\b)\s*(?:i|i['’]ll|i['’]m|i['’]ve|we|we['’]ll|you|it|they|he|she)\b)"
+    # The user's own act ("I'll push it myself"). A `you` before the keyword makes it a request again
+    # ("I'll have you push it"), so the whole span is checked, not only the words this pattern skips:
+    # the pull request keyword takes up to three words of its own.
+    for m in re.finditer(r"\bi(?:\s+will|['’]ll|\s+am\s+going\s+to|['’]m\s+going\s+to|\s+shall|\s+can)\s+"
+                         r"(?:(?!you\b)\w+\s+){0,3}?" + kw, s):
+        if not re.search(r"\byou\b|" + brk, m.group(0)):
+            return True
+    # "on my own" ends its clause: "open a PR on my own fork" asks.
+    if re.search(kw + r"(?:(?!" + brk + r")[^\n]){0,60}?"
+                 r"\b(?:myself|ourselves|by\s+hand|manually|on\s+my\s+own(?=\s*(?:$|[^\w\s]|(?:so|and|then|but)\b)))\b", s):
+        return True
+    # A command or instruction the user reports ("the docs say to open a pull request", "it said to run
+    # gh pr new and it failed") is data, like a paste. Not "that said, push it" or "make it say done, then
+    # push": "this" and "that" are no subject, and the bare "say" counts only after a plural one. A "then"
+    # stays inside the report ("the log says: then use gh pr new"). After "said to" what follows is a
+    # reported list of actions, which nothing breaks ("it said to commit, push and merge").
+    for m in re.finditer(r"(?P<r>\b(?:(?:it|the\s+(?:logs?|docs?|error|output|message|readme|guide|issue|ticket|comment)|log|docs)"
+                         r"\s+(?:said|says|told|tells|suggested|suggests|recommended|recommends|mentioned|mentions)"
+                         r"|(?:the\s+(?:logs|docs)|docs)\s+say)\b)"
+                         r"[^\n]{0,200}?" + kw, s):
+        if (re.match(r"\s+(?:(?:me|us|you)\s+)?to\b", s[m.end("r"):])
+                or not re.search(r"[,;]|\b(?:so|and|but)\b", m.group(0))):
+            return True
+    if re.search(kw + r"[^\n,;]{0,80}?\b(?:(?:and|but)\s+it\s+(?:failed|fails|did\s+not\s+work|didn['’]t\s+work)"
+                 r"|and\s+it\s+errored)\b", s):
+        return True
     if re.search(r"\b(?:" + _NEG + r"|not|nobody|no\s+one)\s+(?:\w+\s+){0,3}?" + kw, s):       # "don't push", "hold off on pushing"
         return True
     if re.search(kw + r"\s+(?:is|are|was|isn'?t|aren'?t)\b", s):                         # "push is not wanted": a statement
@@ -481,14 +511,19 @@ def _asked(text, v):
 
 
 _PR_NOUN = r"(?:pull[\s-]*requests?|prs?|mrs?|merge[\s-]*requests?)"
+_PR_CREATE = r"(?:(?:gh\s+pr|az\s+repos\s+pr|glab\s+(?:mr|merge-request))\s+create|gh\s+pr\s+new)\b"
+# Azure completes a pull request through a flag: the free text before it is capped, one line, since this runs on every prompt.
+_PR_MERGE = (r"(?:gh\s+pr\s+merge|glab\s+mr\s+(?:merge|accept)|az\s+repos\s+pr\s+(?:create|update)\b[^\n]{0,200}?"
+             r"(?:--status[\s=]+completed|--auto-complete(?![\s=]+false\b)))\b")
 
 
 def _asked_pr(text):
     verb = r"(?:creat(?:e|ing)|open(?:ing)?|rais(?:e|ing)|mak(?:e|ing)|submit(?:ting)?|put\s+up|send)"
     ask = re.compile(r"\b" + verb + r"\s+(?:(?:a|an|the|all|every|each|both|any)\s+){0,2}(?:(?:release|draft|new|due)\s+)?"
                      + _PR_NOUN + r"\b(?!\s+(?:template|description|title|body|checklist|page|number|link|url)s?\b)"
-                     r"|" + _IMP + r"(?:run|do|execute|use)\s+gh\s+pr\s+create\b")
-    return _scan(text, r"(?:(?:\w+\s+){0,3}?" + _PR_NOUN + r"\b|gh\s+pr\s+create\b)", lambda s: bool(ask.search(s)))
+                     r"|" + _IMP + r"(?:run|do|execute|use)\s+" + _PR_CREATE)
+    # The leading \b keeps a veto that starts with this keyword from retrying inside one long word.
+    return _scan(text, r"\b(?:(?:\w+\s+){0,3}?" + _PR_NOUN + r"\b|" + _PR_CREATE + ")", lambda s: bool(ask.search(s)))
 
 
 def _asked_merge(text):
@@ -497,7 +532,7 @@ def _asked_merge(text):
     def asks(s):
         return not re.search(r"\bmerg\w*\s+(?!(?:it|this|that|them|these|those|(?:the\s+)?(?:prs?|pull))\b)(?:the\s+)?[\w./-]+\s+into\b|\blocal(?:ly)?\b", s)
     return _asked(text, r"merge?") and _scan(text, r"\bmerg\w*\b", asks) or _scan(
-        text, r"gh\s+pr\s+merge\b", lambda s: bool(re.search(_IMP + r"(?:run|do|execute|use)\s+gh\s+pr\s+merge\b", s)))
+        text, _PR_MERGE, lambda s: bool(re.search(_IMP + r"(?:run|do|execute|use)\s+" + _PR_MERGE, s)))
 
 
 def _strip_pasted(s):
@@ -614,6 +649,185 @@ def inner_commands(cmd):
     return out
 
 
+def _az_turns_on(rest, flag, on):
+    """True when `flag` is given a value in `on`: `--flag v` or `--flag=v`. With `on` None, a bare flag
+    or any value but false counts, since `--auto-complete` alone switches it on. Azure accepts an
+    unambiguous prefix of a flag (`--stat`), and reads `@file` as the value from a file the guard cannot
+    see: both fail closed, as does a value the shell fills in later (`$S`, `$(cat f)`, a backtick)."""
+    return any(_unknown(v) or ((v != "false") if on is None else (v in on)) for v in _az_values(rest, flag))
+
+
+def _az_values(rest, flag, short=None):
+    """The values given to an Azure `flag`, lowercased: `--flag v`, `--flag=v`, or a prefix of it of at
+    least three characters, and with `short` also `-m v` and `-mv`. A bare flag gives ""."""
+    out = []
+    for k, a in enumerate(rest):
+        name, eq, val = a.lower().partition("=")
+        nxt = rest[k + 1].lower() if k + 1 < len(rest) and not rest[k + 1].startswith("-") else ""
+        if len(name) >= 3 and name.startswith("--") and flag.startswith(name):
+            out.append(val if eq else nxt)
+        elif short and a.startswith(short):
+            out.append(re.sub(r"^=", "", a[2:].lower()) if len(a) > 2 else nxt)   # -mpost and -m=post
+    return out
+
+
+def _unknown(v):
+    """A value read from a file (`@f`) or filled in by the shell later: the guard cannot see it."""
+    return v.startswith("@") or "$" in v or "`" in v
+
+
+def _api_method(rest):
+    """gh api / glab api: an explicit -X or --method wins, else a field or an input body makes it a POST."""
+    method = None
+    for k, a in enumerate(rest):
+        x = re.match(r"-i*X(.*)", a)   # -i is the only short flag without a value, so it alone groups: -iXPUT
+        if a == "--method" or x and not x.group(1):
+            method = rest[k + 1].lower() if k + 1 < len(rest) else method
+        elif a.startswith("--method="):
+            method = a[9:].lower()
+        elif x:
+            method = re.sub(r"^=", "", x.group(1).lower())   # -XPUT and -X=PUT
+    if method:
+        return "?" if _unknown(method) else method
+    # Short flags group: `-iftitle=x` is -i then -f title=x. Any letter but i takes the rest as its value
+    # (`-H'If-None-Match: x'`), so only i's may come before the f.
+    body = any(re.match(r"-i*[fF]", a)
+               or a.split("=", 1)[0] in ("--field", "--raw-field", "--input", "--form") for a in rest)
+    return "post" if body else "get"
+
+
+def _api_pull_request(verb, rest):
+    """(name, grant) when a tool's own API command opens or merges a pull request, else None. A method or
+    body the guard cannot see ("?", `@f`, `$B`) is held.
+    ponytail: only gh api, glab api, az rest and az devops invoke. curl, Invoke-RestMethod and other raw
+    HTTP clients reach the same endpoints unheld; the git-layer hooks and branch protection stay behind it."""
+    ops = [a.lower() for a in rest if not a.startswith("-")]
+    low = [a.lower() for a in rest]
+    if verb in ("gh", "glab") and "api" in ops:
+        m = _api_method(rest)
+        write = m in ("post", "put", "patch", "?")
+        # A full URL names the same route: GitHub Enterprise and self-hosted GitLab put it under /api/vN.
+        strip = lambda a: re.sub(r"^(?:https?://[^/]+)?(?:/api/v\d+)?/", "", a)
+        paths = [strip(a) for a in ops]
+        end = r"/?(?:\?.*)?"
+        if verb == "gh":
+            repo = r"(?:repos/[^/?]+/[^/?]+|repositories/[^/?]+)/pulls"
+            new, done, train, route = repo + end, repo + r"/[^/?]+/merge" + end, None, "pulls"
+            create, noun = ("createpullrequest",), "pull request"
+            merge = ("mergepullrequest", "enablepullrequestautomerge", "enqueuepullrequest")
+        else:
+            mr = r"projects/[^/?]+/merge_requests"
+            new, done, route = mr + end, mr + r"/[^/?]+/merge" + end, "merge_requests"
+            train = r"projects/[^/?]+/merge_trains/merge_requests/[^/?]+" + end   # a POST adds it to the merge train
+            create, merge, noun = ("mergerequestcreate",), ("mergerequestaccept",), "merge request"
+        merges = lambda p: (m in ("put", "?") and re.fullmatch(done, p)
+                            or m in ("post", "?") and train and re.fullmatch(train, p))
+        opens = lambda p: m in ("post", "?") and re.fullmatch(new, p)
+        # The mutation's name sits anywhere: a field value, a glued -fquery=... A full URL strips to api/graphql.
+        gql = any(p == "graphql" or p.endswith("/graphql") for p in paths)
+        # The endpoint filled in by the shell, whole or in part. One that starts with a variable could be any
+        # route. Otherwise each variable is tried as one segment, two, the route's noun and `merge`, and the
+        # endpoint is held only when some filling is a pull request route: `pulls/$PR/comments` never is.
+        # A variable the guard cannot delimit (nested, `$1`), or more than three, fails closed.
+        # A flag's value is not the endpoint: `-X "$M"` is a method, `-f "$F"` a field, and a group ending
+        # in a value-taking letter (`-iF "title=$T"`) takes the next token too.
+        # ponytail: a variable holding three or more segments (`repos/$X`) is not tried; add a candidate if
+        # such endpoints turn up.
+        takes = ("-x", "--method", "-h", "--header", "-f", "--raw-field", "--field", "--input", "-q", "--jq",
+                 "-t", "--template", "-p", "--preview", "--hostname", "--cache", "--form", "--placeholder", "--output")
+        filled, unseen = [], False
+        for k, a in enumerate(low):
+            if (a.startswith("-") or not re.search(r"[$`]", a)
+                    or k and (low[k - 1] in takes or re.fullmatch(r"-i*[xhfqtp]", low[k - 1]))):
+                continue
+            parts = re.split(r"\$\{[^{}$`]*\}|\$\([^()$`]*\)|\$[a-z_][a-z0-9_]*|`[^`$]*`", a)
+            if a[:1] in ("$", "`") or len(parts) > 4 or any(re.search(r"[$`]", s) for s in parts):
+                unseen = True
+                continue
+            for fill in itertools.product(("v", "v/v", route, "merge"), repeat=len(parts) - 1):
+                filled.append(strip("".join(s + f for s, f in zip(parts, fill + ("",)))))
+        # A query read from a file or the shell, or a whole body in --input, may hold any mutation. A $ inside
+        # a visible query is a GraphQL variable, so only a field value that starts with one counts: `query=$Q`,
+        # or the whole field `-f "$Q"`, which may be query=... itself. `-f owner="$OWNER"` names its field.
+        hidden = gql and any(a == "--input" or a.startswith("--input=")
+                             or re.match(r"(?:-[a-z]*|--(?:raw-)?field=)?query=[@$`]", a)
+                             or re.match(r"(?:-i*f=?|--(?:raw-)?field=)[@$`]", a)
+                             or k and low[k - 1] in ("-f", "--field", "--raw-field") and a[:1] in ("@", "$", "`")
+                             for k, a in enumerate(low))
+        if any(merges(p) for p in paths + filled) or gql and any(w in a for a in low for w in merge):
+            return verb + " api (merge a " + noun + ")", "merge"
+        if write and unseen:
+            return verb + " api (an endpoint the guard cannot see)", "merge"
+        if hidden:
+            return verb + " api graphql (a query the guard cannot see)", "merge"
+        if (any(opens(p) for p in paths + filled)
+                or gql and any(w in a for a in low for w in create)):
+            return verb + " api (create a " + noun + ")", "pr"
+        return None
+    if verb == "az" and "rest" in ops:
+        m = (_az_values(rest, "--method", "-m") or ["get"])[-1]    # az rest's default method is GET
+        # A method override header makes the server read another method than the one the guard sees.
+        unk = _unknown(m) or any("x-http-method-override" in a for a in low)
+        body = _az_values(rest, "--body", "-b")
+        for u in _az_values(rest, "--url", "-u") + _az_values(rest, "--uri"):
+            if u[:1] in ("$", "`") and (m in ("post", "put", "patch") or unk):   # the whole URL comes later
+                return "az rest (a pull request URL the guard cannot see)", "merge"
+            path = u.split("?")[0].rstrip("/")
+            if (m == "post" or unk) and path.endswith("/pullrequests"):
+                return "az rest (create a pull request)", "pr"
+            # A PATCH also edits a title: only one that may set the status or auto-complete is a merge. The
+            # status is read by its field's name, since its value can be a number or a \u escape.
+            if ((m in ("patch", "put") or unk) and re.search(r"/pullrequests/[^/]+$", path)
+                    and (not body or any(not b or _unknown(b) or re.search(r"\bstatus\b|autocompletesetby|\\u", b)
+                                         for b in body))):
+                return "az rest (merge a pull request)", "merge"
+        return None
+    resource = _az_values(rest, "--resource")
+    if verb == "az" and "devops" in ops and "invoke" in ops and any(r[:1] in ("$", "`") for r in resource):
+        m = (_az_values(rest, "--http-method") or ["get"])[-1]
+        if m in ("post", "put", "patch") or _unknown(m):          # the resource comes later: it could be a merge
+            return "az devops invoke (a resource the guard cannot see)", "merge"
+    if verb == "az" and "devops" in ops and "invoke" in ops and "pullrequests" in resource:
+        m = (_az_values(rest, "--http-method") or ["get"])[-1]
+        if m == "post":
+            return "az devops invoke (create a pull request)", "pr"
+        if m in ("patch", "put") or _unknown(m):                  # its body is a file the guard cannot see
+            return "az devops invoke (merge a pull request)", "merge"
+    return None
+
+
+def pull_request(verb, rest):
+    """(the command's name, the grant it needs) when `verb rest` opens or completes a pull request, else
+    None. Deliberately loose: the tool's pull request word, then an action word anywhere after it among
+    the non-flag tokens. A flag's value (`-R g/r`, `-m pr`) cannot be told from the subcommand, so a value
+    that happens to be an action word is held too: that costs one question, never a pull request let through.
+    With more than one action word, the stricter grant wins."""
+    ops = [a.lower() for a in rest if not a.startswith("-")]
+    api = _api_pull_request(verb, rest)
+    lead = {"gh": (("pr",),), "glab": (("mr", "merge-request"),), "az": (("repos",), ("pr",))}.get(verb, ())
+    i = 0
+    for words in lead:
+        i = next((k for k in range(i, len(ops)) if ops[k] in words), None)
+        if i is None:
+            return api
+        i += 1
+    found = [api] if api else []
+    for act in dict.fromkeys(ops[i:]):
+        if verb == "gh" and act in ("create", "new", "merge"):   # `new` is gh's alias for create
+            found.append(("gh pr " + act, "merge" if act == "merge" else "pr"))
+        elif verb == "glab" and act in ("create", "new", "for", "merge", "accept"):
+            # `mr for <issue>` is glab's deprecated way to open a merge request for an issue
+            found.append(("glab mr " + act, "pr" if act in ("create", "new", "for") else "merge"))
+        elif verb == "az" and act in ("create", "update"):
+            # Auto-complete makes Azure complete the pull request by itself once policies pass: a merge.
+            done = _az_turns_on(rest, "--auto-complete", None)
+            if act == "create":
+                found.append(("az repos pr create", "merge" if done else "pr"))
+            elif done or _az_turns_on(rest, "--status", ("completed",)):
+                found.append(("az repos pr update", "merge"))
+    return next((f for f in found if f[1] == "merge"), found[0] if found else None)
+
+
 def classify(tokens, decision, grants=frozenset()):
     toks = verb_tokens(tokens)
     if not toks:
@@ -652,20 +866,16 @@ def classify(tokens, decision, grants=frozenset()):
         # 2026-11-02: only actions that truly need a human ask; an unattended run must not wait on these).
         return None
 
-    if verb == "gh":                                     # opening or merging a pull request: only when asked
-        # Scan for the pr subcommand rather than assuming position: a value-taking global flag
-        # (`--repo o/r`) leaves its value sitting among the operands.
-        ops = [a for a in rest if not a.startswith("-")]
-        for k in range(len(ops) - 1):
-            act = ops[k + 1].lower()
-            if ops[k].lower() == "pr" and act in ("create", "merge"):
-                grant = "pr" if act == "create" else "merge"
-                if decision == "deny":                   # Codex: silent when asked this turn, as for a push
-                    return None if grant in grants else ("deny", PR_DENY)
-                if grant in grants:
-                    return "allow", GRANT_OK % ("gh pr " + act)
-                return ("deny", PR_HOLD % ("gh pr " + act)) if HOLD else ("ask", "gh pr " + act + _ASK)
-        return None
+    if verb in ("gh", "az", "glab"):                     # opening or merging a pull request: only when asked
+        pr = pull_request(verb, rest)
+        if not pr:
+            return None
+        name, grant = pr
+        if decision == "deny":                           # Codex: silent when asked this turn, as for a push
+            return None if grant in grants else ("deny", PR_DENY)
+        if grant in grants:
+            return "allow", GRANT_OK % name
+        return ("deny", PR_HOLD % name) if HOLD else ("ask", name + _ASK)
 
     if verb == "rm":
         ftoks = flags_only(rest, ())

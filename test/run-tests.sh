@@ -38,6 +38,8 @@ if [ -n "$PY" ]; then
   $PY "$KIT/test/tidy_procs_cases.py" || bad "tidy-procs corpus"
   $PY "$KIT/test/tidy_scan_cases.py" || bad "tidy-scan cases"
   $PY "$KIT/test/adherence_harness_cases.py" || bad "adherence harness cases (summary, speed panel)"
+  $PY "$KIT/test/compaction_cases.py" || bad "compaction harness cases (stream parser, scorer)"
+  $PY "$KIT/test/compact_restore_cases.py" || bad "compaction restore hook cases"
 else
   bad "no working python found - command-guard NOT tested (install Python 3)"
 fi
@@ -488,6 +490,20 @@ for h in commit-msg pre-commit pre-push; do cp "$KIT/hooks/$h" ".git/hooks/$h"; 
 d=$(sh "$KIT/install.sh" check 2>&1)
 n=$(printf '%s\n' "$d" | grep -c 'live in')
 [ "$n" -eq 3 ] && pass "D2 all three kit hooks reported live" || bad "D2 expected 3 live hooks, got $n"
+# D3c: Codex or Antigravity running the check itself: the guard's self-tests are a person's session, so a
+# marker in the agent's environment gives the same verdicts and exit code as a check without one.
+dh=$(mktemp -d) || exit 2; DH=$(cygpath -m "$dh" 2>/dev/null || printf '%s' "$dh")
+ck_() { rc=0; o=$(env -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT -u CLAUDE_CODE_CHILD_SESSION -u CLAUDE_CODE_SESSION_ATTENDED \
+  -u CODEX_THREAD_ID -u ANTIGRAVITY_CONVERSATION_ID HOME="$dh" USERPROFILE="$DH" "$@" sh "$KIT/install.sh" check 2>&1) || rc=$?; }
+ck_; prc=$rc; d3c=""
+[ "$prc" = 0 ] || d3c=" (the unmarked check exits $prc)"
+for m_ in CODEX_THREAD_ID=x ANTIGRAVITY_CONVERSATION_ID=x; do
+  ck_ "$m_"
+  has "OK:   command-guard asks about an unrequested 'git push'" "$o" && ! has 'did not ask' "$o" && [ "$rc" = "$prc" ] || d3c="$d3c $m_(rc=$rc)"
+done
+rm -rf "$dh"
+[ -z "$d3c" ] && pass "D3c a check that Codex or Antigravity runs tests the guard as a person's session: same verdicts, same exit code" \
+  || bad "D3c an agent's marker changed the check's guard verdicts:$d3c"
 
 printf '#!/bin/sh\necho some other tool\n' > .git/hooks/pre-commit; chmod +x .git/hooks/pre-commit
 d=$(sh "$KIT/install.sh" check 2>&1)
@@ -845,7 +861,8 @@ else
   # pointed at the throwaway clone. Assert that no path the output names has vanished.
   missing=""
   for p in $(printf '%s\n' "$d" | grep -oE '/tmp/[A-Za-z0-9._/-]+' | sort -u); do
-    [ -e "$p" ] || missing="$missing $p"
+    # "$w/p" is the project U6b deleted: update names it as dropped from the list, not as a path to use.
+    [ -e "$p" ] || [ "$p" = "$w/p" ] || missing="$missing $p"
   done
   [ -z "$missing" ] && pass "U12 every path the installer prints still exists after it exits" \
                     || bad "U12 installer printed vanished path(s):$missing"
@@ -938,7 +955,8 @@ else
     && pass "A3e a guard that crashes refuses the command in-band" \
     || bad "A3e a crashing guard did not refuse the command (rc=$rc, got: $o)"
   rm -rf "$ch"
-  if command -v cmd.exe >/dev/null 2>&1; then
+  # Not under WSL: its interop finds cmd.exe, which cannot run from a Linux folder.
+  if command -v cmd.exe >/dev/null 2>&1 && [ "$(uname -s)" != Linux ]; then
     o=$(cd "$u/.agents" && printf '%s' "$push" | HOME="$ah" USERPROFILE="$(wp "$ah")" cmd.exe //d //c "$agc" 2>/dev/null)
     printf '%s' "$o" | grep -q '"decision": "deny"' \
       && pass "A3d the hook command runs under cmd /c: a force push is denied" \
@@ -1154,7 +1172,7 @@ for ev in d['hooks'].values():
 json.dump(d, open(p, 'w', encoding='utf-8'))
 PY
   su 1
-  [ "$(jq_ "$g/.claude/settings.json" "sum('$ng/.the-agent-kit/hooks/' in h['command'] for ev in d['hooks'].values() for b in ev for h in b['hooks'])")" = 6 ] \
+  [ "$(jq_ "$g/.claude/settings.json" "sum('$ng/.the-agent-kit/hooks/' in h['command'] for ev in d['hooks'].values() for b in ev for h in b['hooks'])")" = 7 ] \
     && pass "M4 a kit hook with a Git Bash path (/c/...) is rewritten to the native path" || bad "M4 a hook command uses a shell-only path: $(cat "$g/.claude/settings.json")"
   # The same hook spelled with backslashes (C:\x for C:/x) is the same hook: a working file is not
   # rewritten over spelling. Found on a real machine whose entries were merged by hand.
@@ -1454,6 +1472,114 @@ EOF
     && pass "C14 a project record that stops the project's half leaves the project as it is; the machine is still uninstalled" \
     || bad "C14 a newer project record blocked or broke uninstall (rc=$rc): $(printf '%s' "$o" | tail -6)"
   rm -rf "$c"
+  # C15-C22: Claude Code makes worktrees under .claude/worktrees/, so the project install ignores the folder,
+  # keeping every byte of the project's .gitignore, and uninstall takes out only the two lines it added.
+  c=$(mktemp -d) || exit 2; C=$(wq "$c"); mkdir -p "$c/.claude"
+  pj_() {  # $1 = repo, then install | uninstall and flags -> $o, $rc (the project half, as install.sh runs it)
+    r_=$1; a_=$2; shift 2
+    rc=0; o=$($PY "$(wq "$KIT/setup/project.py")" "$a_" --root "$(wq "$r_")" --kit "$(wq "$KIT")" --kit-time 0 "$@" 2>&1) || rc=$?
+  }
+  gi_new() { mkdir "$c/$1" && (cd "$c/$1" && git init -q) || exit 2; }
+  gi_new g1; run_ "$c/g1" 1
+  [ "$rc" = 0 ] && [ "$(cat "$c/g1/.gitignore")" = "# Claude Code creates worktrees here (added by the-agent-kit)
+.claude/worktrees/" ] && git -C "$c/g1" check-ignore -q .claude/worktrees/x \
+    && pass "C15 install adds .claude/worktrees/ to a fresh repo's .gitignore, and git then ignores it" \
+    || bad "C15 .gitignore not set up (rc=$rc): $(cat "$c/g1/.gitignore" 2>&1)"
+  cp "$c/g1/.gitignore" "$c/g1.before"; pj_ "$c/g1" install --apply
+  cmp -s "$c/g1/.gitignore" "$c/g1.before" && ! has 'gitignore' "$o" \
+    && pass "C16 a second install leaves the .gitignore as it is and says nothing about it" || bad "C16 second install touched .gitignore: $o"
+  run_ "$c/g1" 1 uninstall
+  [ "$rc" = 0 ] && [ ! -e "$c/g1/.gitignore" ] && has 'remove .claude/worktrees/ from .gitignore' "$o" \
+    && pass "C17 uninstall takes the lines out again, and removes the .gitignore the kit created" \
+    || bad "C17 uninstall left the kit's .gitignore (rc=$rc): $(cat "$c/g1/.gitignore" 2>&1)"
+  # Already ignored, by the same line or a broader one: nothing to do and nothing said, through uninstall too.
+  ok=1; for p_ in '.claude/worktrees/' '.claude/'; do
+    rm -rf "$c/g2"; gi_new g2; printf 'node_modules/\n%s\n' "$p_" > "$c/g2/.gitignore"; cp "$c/g2/.gitignore" "$c/g2.before"
+    pj_ "$c/g2" install --apply; has 'gitignore' "$o" && ok=0; cmp -s "$c/g2/.gitignore" "$c/g2.before" || ok=0
+    pj_ "$c/g2" uninstall --apply; has 'gitignore' "$o" && ok=0; cmp -s "$c/g2/.gitignore" "$c/g2.before" || ok=0
+  done
+  [ "$ok" = 1 ] && pass "C18 a .gitignore that already ignores the folder (also as .claude/) is never touched, by install or uninstall" \
+    || bad "C18 an already-ignoring .gitignore changed: $(od -c "$c/g2/.gitignore" | head -3)"
+  # No newline at the end, and CRLF: every byte kept, the lines added in the file's own endings, and taken out again.
+  gi_new g3; printf 'node_modules/' > "$c/g3/.gitignore"; cp "$c/g3/.gitignore" "$c/g3.before"
+  gi_new g4; printf 'a\r\nb\r\n' > "$c/g4/.gitignore"; cp "$c/g4/.gitignore" "$c/g4.before"
+  pj_ "$c/g3" install --apply; pj_ "$c/g4" install --apply
+  [ "$(od -c < "$c/g3/.gitignore" | tr -s ' \n' ' ')" = "$(printf 'node_modules/\n# Claude Code creates worktrees here (added by the-agent-kit)\n.claude/worktrees/\n' | od -c | tr -s ' \n' ' ')" ] \
+    && [ "$(od -c < "$c/g4/.gitignore" | tr -s ' \n' ' ')" = "$(printf 'a\r\nb\r\n# Claude Code creates worktrees here (added by the-agent-kit)\r\n.claude/worktrees/\r\n' | od -c | tr -s ' \n' ' ')" ] \
+    && pass "C19 a .gitignore without a final newline, or with CRLF, keeps its bytes and gets the lines in its own endings" \
+    || bad "C19 .gitignore bytes changed: $(od -c "$c/g3/.gitignore" | head -2) / $(od -c "$c/g4/.gitignore" | head -2)"
+  gi_new g5; printf 'dist/\n' > "$c/g5/.gitignore"; cp "$c/g5/.gitignore" "$c/g5.before"
+  pj_ "$c/g5" install --apply; pj_ "$c/g5" uninstall --apply; pj_ "$c/g4" uninstall --apply
+  cmp -s "$c/g5/.gitignore" "$c/g5.before" && cmp -s "$c/g4/.gitignore" "$c/g4.before" \
+    && pass "C20 install then uninstall leaves an existing .gitignore byte for byte as it was" \
+    || bad "C20 uninstall did not restore .gitignore: $(od -c "$c/g5/.gitignore" | head -3) / $(od -c "$c/g4/.gitignore" | head -3)"
+  # Without the yes, the change is listed and nothing is written.
+  gi_new g6; pj_ "$c/g6" install
+  [ "$rc" = 10 ] && has '^  + add .claude/worktrees/ to .gitignore (Claude Code creates worktrees there; unignored they show as untracked files)' "$o" \
+    && [ ! -e "$c/g6/.gitignore" ] && pass "C21 without the yes the .gitignore change is listed and nothing is written" \
+    || bad "C21 no-consent run wrong (rc=$rc): $(printf '%s' "$o" | grep -i gitignore)"
+  # The marker is the record: a line the user wrote is theirs, kept by uninstall.
+  gi_new g7; pj_ "$c/g7" install --apply; printf '.claude/worktrees/\n' > "$c/g7/.gitignore"; cp "$c/g7/.gitignore" "$c/g7.before"
+  pj_ "$c/g7" uninstall --apply
+  cmp -s "$c/g7/.gitignore" "$c/g7.before" && ! has 'gitignore' "$o" \
+    && pass "C22 a .claude/worktrees/ line without the kit's marker is the user's: uninstall leaves it" || bad "C22 uninstall took a user's line: $o"
+  # A .gitignore that is a link is never written through, on install or uninstall.
+  gi_new g8; printf 'theirs\n' > "$c/vic"
+  if MSYS=winsymlinks:nativestrict ln -s "$c/vic" "$c/g8/.gitignore" 2>/dev/null && [ -L "$c/g8/.gitignore" ]; then
+    pj_ "$c/g8" install --apply; o1=$o
+    printf '# Claude Code creates worktrees here (added by the-agent-kit)\n.claude/worktrees/\n' > "$c/vic"
+    pj_ "$c/g8" uninstall --apply
+    [ -L "$c/g8/.gitignore" ] && has '^  = .gitignore is a link: add .claude/worktrees/ to it by hand' "$o1" \
+      && [ "$(cat "$c/vic")" = "# Claude Code creates worktrees here (added by the-agent-kit)
+.claude/worktrees/" ] && ! has 'gitignore' "$o" \
+      && pass "C23 a .gitignore that is a link is never written through, and the run says to add the line by hand" \
+      || bad "C23 a linked .gitignore was written through: $(cat "$c/vic") [$o1]"
+  else pass "C23 (this platform cannot create symlinks; skipped)"; fi
+  # The kit's lines, then the project un-ignoring the folder on purpose: git still says not ignored, and the
+  # lines are never added a second time.
+  gi_new g9; pj_ "$c/g9" install --apply; printf '!.claude/worktrees/\n' >> "$c/g9/.gitignore"; cp "$c/g9/.gitignore" "$c/g9.before"
+  pj_ "$c/g9" install --apply
+  cmp -s "$c/g9/.gitignore" "$c/g9.before" && [ "$(grep -c 'added by the-agent-kit' "$c/g9/.gitignore")" = 1 ] && ! has 'gitignore' "$o" \
+    && pass "C24 a project that un-ignores the folder after the kit's lines does not get them a second time" \
+    || bad "C24 the worktrees lines were added again: $(cat "$c/g9/.gitignore")"
+  # A .gitignore that is a directory: the install goes on, says to add the line by hand, and leaves it alone.
+  gi_new g10; mkdir "$c/g10/.gitignore"; printf 'x\n' > "$c/g10/.gitignore/keep"
+  run_ "$c/g10" 1; o1=$o; rc1=$rc; run_ "$c/g10" 1 uninstall
+  [ "$rc1" = 0 ] && [ "$rc" = 0 ] && has '^  = .gitignore is not a file: add .claude/worktrees/ to your ignore rules by hand' "$o1" \
+    && ! has 'gitignore' "$o" && [ "$(ls -A "$c/g10/.gitignore")" = keep ] && [ "$(cat "$c/g10/.gitignore/keep")" = x ] \
+    && pass "C25 a .gitignore that is a directory is left alone: the install succeeds and says to add the line by hand" \
+    || bad "C25 a directory .gitignore broke the install (rc=$rc1/$rc): $o1 // $o"
+  # C26-C30: deleting the kit's two lines is the project's no. The record remembers the kit added them, so a
+  # later install leaves the hand-edited .gitignore alone and check calls the project current.
+  gi_key() { $PY -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1], encoding="utf-8")).get("gitignore") == "added" else 1)' "$(wq "$c/$1/.agents/the-agent-kit.json")"; }
+  gi_cut() { grep -v -e 'added by the-agent-kit' -e '^\.claude/worktrees/$' "$c/$1/.gitignore" > "$c/$1.cut"; mv "$c/$1.cut" "$c/$1/.gitignore"; }
+  gi_new g11; printf 'dist/\n' > "$c/g11/.gitignore"; run_ "$c/g11" 1
+  [ "$rc" = 0 ] && grep -q 'added by the-agent-kit' "$c/g11/.gitignore" && gi_key g11 \
+    && pass "C26 an install that adds the lines says so in the record" || bad "C26 no gitignore key in the record (rc=$rc): $(cat "$c/g11/.agents/the-agent-kit.json" 2>&1 | head -3)"
+  gi_cut g11; cp "$c/g11/.gitignore" "$c/g11.before"; run_ "$c/g11" 1
+  [ "$rc" = 0 ] && cmp -s "$c/g11/.gitignore" "$c/g11.before" && ! has '^  [-+~=!] .*\.gitignore' "$o" && gi_key g11 \
+    && pass "C27 lines deleted by hand stay deleted: the next install leaves .gitignore as it is, says nothing, and keeps the key" \
+    || bad "C27 the deleted lines came back, or the key went (rc=$rc): $(cat "$c/g11/.gitignore") // $(printf '%s' "$o" | grep -i gitignore)"
+  gi_cut g11; run_ "$c/g11" "" check   # cut again, so a C27 that put the lines back cannot pass this
+  [ "$rc" = 0 ] && has "files in this project: current" "$o" && ! has "files in this project are not this kit's" "$o" \
+    && pass "C28 check calls a project that deleted the lines current" || bad "C28 check warns about the deleted lines (rc=$rc): $(printf '%s' "$o" | grep -E 'WARN|files in')"
+  run_ "$c/g11" 1 uninstall; run_ "$c/g11" 1
+  [ "$rc" = 0 ] && [ "$(grep -c 'added by the-agent-kit' "$c/g11/.gitignore")" = 1 ] && gi_key g11 \
+    && pass "C29 after an uninstall, a fresh install adds the lines again" || bad "C29 fresh install did not add the lines (rc=$rc): $(cat "$c/g11/.gitignore")"
+  # An older kit's record has no key: the lines missing from .gitignore are added, as before.
+  $PY -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p,encoding="utf-8")); d.pop("gitignore"); json.dump(d,open(p,"w",encoding="utf-8"))' "$(wq "$c/g11/.agents/the-agent-kit.json")"
+  gi_cut g11; pj_ "$c/g11" install --apply
+  [ "$rc" = 0 ] && [ "$(grep -c 'added by the-agent-kit' "$c/g11/.gitignore")" = 1 ] && gi_key g11 \
+    && pass "C30 a record from an older kit (no key) gets the missing lines added, and the key" || bad "C30 older record not handled (rc=$rc): $(cat "$c/g11/.gitignore")"
+  # An older kit added the lines but wrote no key, and the lines are still there: the next install
+  # records them, so deleting them afterwards is still the project's no.
+  $PY -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p,encoding="utf-8")); d.pop("gitignore"); json.dump(d,open(p,"w",encoding="utf-8"))' "$(wq "$c/g11/.agents/the-agent-kit.json")"
+  pj_ "$c/g11" install --apply; gi_key g11; k=$?
+  gi_cut g11; cp "$c/g11/.gitignore" "$c/g11.before"; pj_ "$c/g11" install --apply
+  [ "$rc" = 0 ] && [ "$k" = 0 ] && cmp -s "$c/g11/.gitignore" "$c/g11.before" \
+    && pass "C31 lines an older install added (no key) are recorded, so deleting them later stays deleted" \
+    || bad "C31 the key was not recorded ($k), or the deleted lines came back (rc=$rc): $(cat "$c/g11/.gitignore")"
+  rm -rf "$c"
 else
   bad "no python - install / uninstall / check NOT tested"
 fi
@@ -1530,7 +1656,7 @@ if [ -n "$PY" ]; then
   # installer runs twice (update, then the installer it downloads), each project counted on stderr, and
   # the project lines on stdout still the plain ones under their colours.
   stale "$c/p1"; stale "$c/p2"; printf 'old\n' > "$c/.the-agent-kit/.kit-version"
-  rc=0; (cd "$c/plain" && env HOME="$c" USERPROFILE="$C" AGENT_KIT_APPLY=1 AGENT_KIT_UI=1 COLUMNS=100 AGENT_KIT_REPO="$c/src" \
+  rc=0; (cd "$c/plain" && env HOME="$c" USERPROFILE="$C" AGENT_KIT_APPLY=1 AGENT_KIT_UI=full COLUMNS=100 AGENT_KIT_REPO="$c/src" \
     sh "$KIT/install.sh" update </dev/null >"$c/ui.out" 2>"$c/ui.err") || rc=$?
   so=$(sed "s/$(printf '\033')\[[0-9;]*[A-Za-z]//g" "$c/ui.out")
   [ "$rc" = 0 ] && ! grep -q STALE-RULES-MARKER "$c/p1/AGENTS.md" && ! grep -q STALE-RULES-MARKER "$c/p2/AGENTS.md" \
@@ -1538,6 +1664,20 @@ if [ -n "$PY" ]; then
     && has "^PROJECT $C/p2" "$so" && has '^  ~ update the rules in AGENTS.md' "$so" \
     && pass "P8a a styled update brings the listed projects current, shows the banner once and counts the projects" \
     || bad "P8a styled update wrong (rc=$rc, banners=$(grep -c 'RULES + GUARDRAILS' "$c/ui.err")): $(sed "s/$(printf '\033')\[[0-9;]*[A-Za-z]//g" "$c/ui.err" | grep -i 'step\|project' | tr '\n' '|')"
+  # P8d: two projects whose rules are replaced: the compact view asks for the review once, after them both,
+  # with the count and then the projects by name; plain text still says it under each project. The scratch
+  # file behind it is a fresh temp file, gone after the run.
+  stale "$c/p1"; stale "$c/p2"; mkdir -p "$c/tmp"
+  rc=0; (cd "$c/plain" && env HOME="$c" USERPROFILE="$C" TMPDIR="$c/tmp" AGENT_KIT_APPLY=1 AGENT_KIT_UI=1 COLUMNS=100 AGENT_KIT_REPO="$c/src" \
+    sh "$KIT/install.sh" update </dev/null >"$c/ui.out" 2>"$c/ui.err") || rc=$?
+  so=$(sed "s/$(printf '\033')\[[0-9;]*[A-Za-z]//g" "$c/ui.out" | tr -s ' \n' ' ')
+  stale "$c/p1"; stale "$c/p2"; run_ "$c/plain" 1 update
+  [ "$rc" = 0 ] && [ "$(printf '%s' "$so" | grep -o 'with git diff AGENTS.md' | wc -l | tr -d ' ')" = 1 ] \
+    && has 'were replaced in 2 project(s) above' "$so" && has "review each with git diff AGENTS.md $C/p1 $C/p2" "$so" \
+    && [ -z "$(ls -A "$c/tmp" | grep '\.rev$')" ] \
+    && [ "$(printf '%s\n' "$o" | grep -c 'review with git diff AGENTS.md')" = 2 ] \
+    && pass "P8d a compact update over two projects asks for the AGENTS.md review once, with the count; plain text under each" \
+    || bad "P8d review line wrong (rc=$rc): compact [$(printf '%s' "$so" | grep -o '.\{60\}with git diff AGENTS.md')] plain $(printf '%s\n' "$o" | grep -c 'review with git diff AGENTS.md')"
   # P8b: one listed project that cannot be updated (its record is from a newer kit) is named, the rest
   # are still brought current, and the run exits non-zero.
   stale "$c/p1"; stale "$c/p2"
@@ -1547,6 +1687,35 @@ if [ -n "$PY" ]; then
     && has "$C/p2 was not brought current" "$o" \
     && pass "P8b a listed project that cannot be updated is named and the others are still brought current" \
     || bad "P8b one failing project stopped the rest, or was not named (rc=$rc): $(printf '%s' "$o" | grep -i 'not brought\|newer kit')"
+  # P8c: the same failing project in the compact view (what a terminal shows): one line a project, the
+  # reason for the one that failed still on the screen, the other brought current.
+  stale "$c/p1"
+  rc=0; (cd "$c/plain" && env HOME="$c" USERPROFILE="$C" AGENT_KIT_APPLY=1 AGENT_KIT_UI=1 COLUMNS=100 AGENT_KIT_REPO="$c/src" \
+    sh "$KIT/install.sh" update </dev/null >"$c/ui.out" 2>"$c/ui.err") || rc=$?
+  so=$(sed "s/$(printf '\033')\[[0-9;]*[A-Za-z]//g" "$c/ui.out")
+  [ "$rc" != 0 ] && ! grep -q STALE-RULES-MARKER "$c/p1/AGENTS.md" && has 'installed by a newer kit' "$so" && has "$C/p2 was not brought current" "$so" \
+    && has "Project 1 of 3: $C/p1" "$so" && has "Project 2 of 3: $C/p2" "$so" && ! has '^ *+ add ' "$so" && ! has '^  OK:' "$so" \
+    && pass "P8c a compact update is a line a project, and still says why one could not be updated" \
+    || bad "P8c compact update wrong (rc=$rc): $(printf '%s' "$so" | tail -12)"
+  # P8e: a downloaded installer that fails (p2 still refuses) leaves no temp clone behind, and the exit code is its.
+  stale "$c/p1"; printf 'old\n' > "$c/.the-agent-kit/.kit-version"; mkdir "$c/tmpd"
+  rc=0; o=$(cd "$c/plain" && env HOME="$c" USERPROFILE="$C" AGENT_KIT_APPLY=1 AGENT_KIT_REPO="$c/src" TMPDIR="$c/tmpd" TMP="$C/tmpd" TEMP="$C/tmpd" \
+    sh "$KIT/install.sh" update </dev/null 2>&1) || rc=$?
+  [ "$rc" != 0 ] && has 'was not brought current' "$o" && [ -z "$(ls -A "$c/tmpd")" ] \
+    && pass "P8e a failed update removes its temp clone and still exits non-zero" \
+    || bad "P8e failed update left its temp clone, or exited 0 (rc=$rc): $(ls -A "$c/tmpd" | tr '\n' ' ')"
+  # P8f: the hand-off shell is terminated while the downloaded installer runs: once that installer ends, the
+  # clone is removed and the exit is 143. After exec the background job's id is the hand-off shell itself
+  # (TERM, because a background job in a non-interactive shell ignores INT).
+  printf 'old\n' > "$c/.the-agent-kit/.kit-version"
+  (cd "$c/plain" && exec env HOME="$c" USERPROFILE="$C" AGENT_KIT_APPLY=1 AGENT_KIT_REPO="$c/src" TMPDIR="$c/tmpd" TMP="$C/tmpd" TEMP="$C/tmpd" \
+    sh "$KIT/install.sh" update) </dev/null >"$c/i2.out" 2>&1 &
+  bg=$!; n=0
+  until [ -n "$(ls -A "$c/tmpd")" ] && grep -q 'THE KIT ON THIS MACHINE' "$c/i2.out" || [ "$n" -ge 120 ]; do sleep 0.5; n=$((n + 1)); done
+  kill -TERM "$bg" 2>/dev/null; rc=0; wait "$bg" || rc=$?
+  [ "$n" -lt 120 ] && [ "$rc" = 143 ] && [ -z "$(ls -A "$c/tmpd")" ] \
+    && pass "P8f an update whose hand-off is terminated removes its temp clone and exits 143" \
+    || bad "P8f terminated update wrong (rc=$rc, waited $n): left $(ls -A "$c/tmpd" | tr '\n' ' ')"
   # P9: the eight old names are gone: each is an unknown command, exit 2, with the usage line.
   left=""
   for n in --setup --global --extension --update --update-rules --undo --check --project setup global extension update-rules undo; do
@@ -1561,9 +1730,9 @@ fi
 
 # ---------- styled output ----------
 # A person at a terminal gets a banner, step headers, colour and a spinner. An agent, a pipe and this suite
-# get the plain text, unchanged. AGENT_KIT_UI=1 forces the styled mode on without a terminal (no spinner
-# then), so it can be checked here: the styled stdout with its escape codes taken out is the plain stdout,
-# line for line, and everything that is only decoration goes to stderr.
+# get the plain text, unchanged. Two styled views, both forced here without a terminal (no spinner then):
+# AGENT_KIT_UI=full is every line in colour, and its stdout with the escape codes taken out is the plain
+# stdout, line for line; AGENT_KIT_UI=1 is what a terminal shows, one titled line a stage (K1 onwards).
 echo "== styled output =="
 if [ -n "$PY" ]; then
   wq() { cygpath -m "$1" 2>/dev/null || printf '%s' "$1"; }
@@ -1581,7 +1750,7 @@ if [ -n "$PY" ]; then
   ui_ "$x/h1" "" check; prc=$rc; strip < "$x/out" > "$x/plain.out"
   ! grep -q "$esc" "$x/out" && [ ! -s "$x/err" ] \
     && pass "X1 without a terminal the output is plain: no escape code, nothing on stderr" || bad "X1 plain output is decorated: $(head -c 200 "$x/err")"
-  ui_ "$x/h1" 1 check
+  ui_ "$x/h1" full check
   grep -q "$esc" "$x/out" && strip < "$x/out" | cmp -s - "$x/plain.out" && [ "$rc" = "$prc" ] \
     && pass "X2 styled check: with the escape codes taken out, stdout is the plain stdout, and the exit code is the same" \
     || bad "X2 styled check differs from plain (rc $rc/$prc): $(strip < "$x/out" | diff - "$x/plain.out" | head -6)"
@@ -1589,11 +1758,11 @@ if [ -n "$PY" ]; then
     && pass "X3 styled check shows the banner on stderr, and never spins without a terminal" || bad "X3 banner missing, or a spinner ran: $(strip < "$x/err" | head -12)"
   # An install nobody says yes to, in two fresh homes: the same run, plain and styled.
   ui_ "$x/h1" "" install; prc=$rc; sed "s|$x/h1|HOME|g" "$x/out" > "$x/plain.out"
-  ui_ "$x/h2" 1 install
+  ui_ "$x/h2" full install
   strip < "$x/out" | sed "s|$x/h2|HOME|g" | cmp -s - "$x/plain.out" && [ "$rc" = "$prc" ] && grep -q 'Step 1 of' "$x/err" \
     && pass "X4 styled install: stdout is the plain stdout under its colours, the steps are numbered on stderr" \
     || bad "X4 styled install differs from plain (rc $rc/$prc): $(strip < "$x/out" | sed "s|$x/h2|HOME|g" | diff - "$x/plain.out" | head -6)"
-  rc=0; (cd "$x/plain" && env HOME="$x/h2" USERPROFILE="$(wq "$x/h2")" AGENT_KIT_UI=1 NO_COLOR=1 sh "$KIT/install.sh" check </dev/null >"$x/out" 2>"$x/err") || rc=$?
+  rc=0; (cd "$x/plain" && env HOME="$x/h2" USERPROFILE="$(wq "$x/h2")" AGENT_KIT_UI=full NO_COLOR=1 sh "$KIT/install.sh" check </dev/null >"$x/out" 2>"$x/err") || rc=$?
   ! grep -q "$esc" "$x/out" && ! grep -q "$esc" "$x/err" && grep -q 'RULES + GUARDRAILS' "$x/err" \
     && pass "X5 NO_COLOR keeps the layout and drops every escape code" || bad "X5 NO_COLOR still coloured"
   bad_=""
@@ -1615,6 +1784,165 @@ if [ -n "$PY" ]; then
     && ! kill -0 "$(cat "$x/pid")" 2>/dev/null \
     && pass "X8 the spinner draws, stops when a line is printed, and is not left running when the run dies" \
     || bad "X8 spinner life cycle wrong: [$o] rc=$rc frames=$(tr '\r' '\n' < "$x/err" | grep -c working)"
+  # ---- the compact view: what a terminal shows (AGENT_KIT_UI=1 stands in for one) ----
+  # Each stage is one titled line with a count. It is a view and nothing else, so the same install is run
+  # plain (a) and compact (b) into two fresh homes and projects, and what lands on disk is compared.
+  for t in a b; do mkdir -p "$x/k$t/.claude" "$x/k$t/.codex" "$x/p$t" && (cd "$x/p$t" && git init -q) || exit 2; done
+  kin_() {  # $1 = a | b, $2 = AGENT_KIT_UI ("" = plain), $3 = AGENT_KIT_APPLY, then the arguments -> $x/k.out, $rc
+    t_=$1; u_=$2; a_=$3; shift 3
+    rc=0; (cd "$x/p$t_" && env HOME="$x/k$t_" USERPROFILE="$(wq "$x/k$t_")" AGENT_KIT_APPLY="$a_" COLUMNS=100 ${u_:+AGENT_KIT_UI=$u_} \
+      sh "$KIT/install.sh" "$@" </dev/null >"$x/k.out" 2>"$x/k.err") || rc=$?
+  }
+  nrm() { sed "s|$(wq "$x")/[kp]$1|D|g; s|$x/[kp]$1|D|g"; }   # $1 = a | b: the run's own paths, made the same
+  tree_() { (cd "$1" && find . -path ./.git -prune -o -type f -print | sort | while IFS= read -r f; do printf '%s %s\n' "$(cksum < "$f")" "$f"; done); }
+  kin_ b 1 "" install; strip < "$x/k.out" > "$x/k.s"
+  grep -q '^ *+ add .*command-guard.py' "$x/k.s" && grep -q 'there is no terminal' "$x/k.s" \
+    && [ ! -e "$x/kb/.claude/settings.json" ] && [ ! -e "$x/pb/AGENTS.md" ] \
+    && pass "K1 compact with nobody to ask: every planned change is listed, as in plain text, and nothing is written" \
+    || bad "K1 compact hid the plan from a run that could not ask: $(tail -4 "$x/k.s")"
+  kin_ a "" 1 install; prc=$rc; cp "$x/k.out" "$x/ka.out"
+  kin_ b 1 1 install; strip < "$x/k.out" > "$x/k.s"
+  [ "$rc" = "$prc" ] && [ -f "$x/pb/AGENTS.md" ] && [ "$(tree_ "$x/pa")" = "$(tree_ "$x/pb")" ] \
+    && [ "$(nrm a < "$x/ka/.claude/settings.json")" = "$(nrm b < "$x/kb/.claude/settings.json")" ] \
+    && [ "$(nrm a < "$x/ka/.codex/hooks.json")" = "$(nrm b < "$x/kb/.codex/hooks.json")" ] \
+    && [ "$(cd "$x/ka" && find . -type f | sed 's/bak-agent-kit-[0-9-]*/bak/' | sort)" = "$(cd "$x/kb" && find . -type f | sed 's/bak-agent-kit-[0-9-]*/bak/' | sort)" ] \
+    && pass "K2 a compact install leaves what a plain one does: the same project files, settings, hooks and files in the home folder" \
+    || bad "K2 a compact install differs on disk from a plain one (rc $rc/$prc): $(tree_ "$x/pa" > "$x/ta"; tree_ "$x/pb" | diff "$x/ta" - | head -4)"
+  # K3: the project's 40-odd files and the check's 30-odd verdicts are one line each. (The settings changes
+  # are listed in this run, because its yes was given in advance: K7.) A title too long for the window has
+  # its counts on the next line, so the project's stage is read as running text.
+  flat_() { tr -s '
+' ' '; }
+  n=$(grep -c . "$x/k.s"); np=$(grep -c . "$x/ka.out")
+  ! grep -q '^ *+ add \.claude/' "$x/k.s" && ! grep -q '^ *+ add AGENTS.md' "$x/k.s" && ! grep -q '^  OK:' "$x/k.s" \
+    && [ "$(flat_ < "$x/k.s" | grep -o '/pb [0-9][0-9]* added' | grep -c .)" = 1 ] && [ "$(grep -c '[0-9] passed' "$x/k.s")" = 1 ] && [ "$n" -lt "$np" ] \
+    && pass "K3 the compact view is one titled line and a count a stage: the project and the check are a line each ($n lines, plain $np)" \
+    || bad "K3 the compact view still lists everything ($n lines against $np): $(grep -n 'added\|passed' "$x/k.s" | head -6)"
+  # Each such line of the plain run must be in the compact one (which indents it under its stage's title).
+  # The compact view wraps a line wider than the window (K11), so the lines are looked for as running text.
+  miss_() {  # $1 = lines that must be there, $2 = the output as running text: prints each line that is missing
+    fl_=$(cat "$2"); while IFS= read -r l_; do case "$fl_" in *"$l_"*) ;; *) printf '%s
+' "$l_" ;; esac; done < "$1"
+  }
+  grep -E '^ *(WARN:|FAIL:|! )' "$x/ka.out" | nrm a | sed 's/^ *//' | tr -s ' ' > "$x/w.a"; flat_ < "$x/k.s" | nrm b > "$x/w.b"
+  [ -s "$x/w.a" ] && [ -z "$(miss_ "$x/w.a" "$x/w.b")" ] && grep -q 'Codex runs a new or changed hook' "$x/k.s" \
+    && pass "K4 nothing that needs you is hidden: every WARN, FAIL and ! line of the plain run, and the Codex trust note" \
+    || bad "K4 the compact view dropped a warning: $(miss_ "$x/w.a" "$x/w.b" | head -4)"
+  # K7: a yes given in advance has no question to answer d at, so the changes to your settings are listed.
+  grep -q '^ *+ add .*command-guard.py' "$x/k.s" && grep -q '^ *~/.claude/settings.json' "$x/k.s" \
+    && pass "K7 with the yes given in advance, the compact view still lists every change to your settings" \
+    || bad "K7 settings were changed with no list on the screen: $(head -8 "$x/k.s")"
+  # K8: a line that says something was left for you is shown; one that only says nothing changed is counted.
+  o=$(AGENT_KIT_UI=1 AGENT_KIT_LIB=1 sh -c '. "$0"; UI=1; COMPACT=1; sec_begin "x"
+        say "  = commit-msg already exists in .git/hooks - left untouched (Husky / commitlint / a scanner?). Merge by hand."
+        say "  = AGENTS.md already carries the current rules"; say "  = ~/.claude/settings.json: left attribution as it is: you changed it"
+        say "  ~ update the rules in AGENTS.md (your PROJECT-CONFIG block is kept; anything else edited outside it is replaced: review with git diff AGENTS.md)"
+        say "  ~ update .claude/rules/tests.md"
+        sec_end "Stage" done' "$KIT/install.sh" 2>/dev/null | strip)
+  has 'Merge by hand' "$o" && has 'you changed it' "$o" && ! has 'already carries' "$o" && has '3 unchanged' "$o" \
+    && has 'review with git diff AGENTS.md' "$o" && ! has 'rules/tests.md' "$o" && has '2 updated' "$o" \
+    && pass "K8 a left-alone line that leaves you something to do or know is shown; the rest are a count" || bad "K8 left-alone lines wrong: [$o]"
+  # K9: a check that FAILs, plain (a) and compact (b): the same FAIL lines on the screen and the same exit code.
+  for t_ in a b; do (cd "$x/p$t_" && git config core.hooksPath .git/hooks && mkdir -p .git/hooks \
+    && printf '#!/bin/sh\necho some other tool\n' > .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit) || exit 2; done
+  kin_ a "" "" check; prc=$rc; grep -E '^ *FAIL:' "$x/k.out" | nrm a | sed 's/^ *//' | tr -s ' ' > "$x/f.a"
+  kin_ b 1 "" check; strip < "$x/k.out" > "$x/f.s"; flat_ < "$x/f.s" | nrm b > "$x/f.b"
+  [ "$prc" = 1 ] && [ "$rc" = 1 ] && [ -s "$x/f.a" ] && [ -z "$(miss_ "$x/f.a" "$x/f.b")" ] && ! grep -q '^ *OK:' "$x/f.s" \
+    && pass "K9 a failing check in the compact view shows every FAIL line of the plain one and exits 1" \
+    || bad "K9 compact check hid a FAIL or changed the exit code (rc $rc/$prc): $(miss_ "$x/f.a" "$x/f.b" | head -3)"
+  # K10: uninstall, plain (a) and compact (b): the same exit code and the same files left behind.
+  kin_ a "" 1 uninstall; prc=$rc
+  kin_ b 1 1 uninstall
+  [ "$rc" = "$prc" ] && [ ! -e "$x/kb/.the-agent-kit" ] \
+    && [ "$(cd "$x/ka" && find . | sed 's/bak-agent-kit-[0-9-]*/bak/' | sort)" = "$(cd "$x/kb" && find . | sed 's/bak-agent-kit-[0-9-]*/bak/' | sort)" ] \
+    && [ "$(cd "$x/pa" && find . -path ./.git -prune -o -print | sort)" = "$(cd "$x/pb" && find . -path ./.git -prune -o -print | sort)" ] \
+    && pass "K10 a compact uninstall leaves what a plain one does, with the same exit code" \
+    || bad "K10 compact uninstall differs from plain (rc $rc/$prc): $(cd "$x/kb" && find . -maxdepth 2 | head -8 | tr '\n' ' ')"
+  # K11: a line wider than the window is broken at spaces and indented under its text, no word lost. A
+  # command to copy stays whole on a line of its own. Plain text is never wrapped.
+  long="  ~ update the rules in AGENTS.md (your PROJECT-CONFIG block is kept; anything else edited outside it is replaced: review with git diff AGENTS.md)"
+  cmdl="  NOTE: Codex is missing superpowers (planning, TDD and review skill library): codex plugin marketplace add obra/superpowers-marketplace && codex plugin add superpowers@superpowers-marketplace"
+  o=$(COLUMNS=80 AGENT_KIT_UI=1 AGENT_KIT_LIB=1 sh -c '. "$0"; UI=1; COMPACT=1; say "$1"; say "  ! $1"; say "$2"; say "  + short"' "$KIT/install.sh" "$long" "$cmdl" 2>/dev/null | strip)
+  op=$(COLUMNS=80 AGENT_KIT_LIB=1 sh -c '. "$0"; say "$1"; say "$2"' "$KIT/install.sh" "$long" "$cmdl" 2>/dev/null)
+  wide=$(printf '%s\n' "$o" | grep -v 'codex plugin' | awk 'length($0) > 79' | grep -c . || true)
+  [ "$wide" = 0 ] && [ "$(printf '%s\n' "$o" | grep -c 'update the rules')" = 2 ] \
+    && [ "$(printf '%s\n' "$o" | tr -s ' \n' ' ' | grep -o 'anything else edited outside it is replaced: review with git diff AGENTS.md)' | grep -c .)" = 2 ] \
+    && printf '%s\n' "$o" | grep -qx ' *codex plugin marketplace add obra/superpowers-marketplace && codex plugin add superpowers@superpowers-marketplace' \
+    && printf '%s\n' "$o" | grep -qx '  + short' && [ "$op" = "$long
+$cmdl" ] \
+    && [ "$(COLUMNS=80 AGENT_KIT_UI=1 AGENT_KIT_LIB=1 sh -c '. "$0"; UI=1; COMPACT=1; say "  WARN: PROJECT-CONFIG is still the empty placeholder. Without it the agent GUESSES this projects
+        build / test / lint commands. Fill it via the setup prompt - biggest win.
+  OK:   next"' "$KIT/install.sh" 2>/dev/null | strip | awk 'length($0) > 79 || length($0) < 30' | grep -vc 'OK:   next')" = 0 ] \
+    && pass "K11 a line wider than the window wraps at spaces with no word lost; a command stays whole; plain text is not wrapped" \
+    || bad "K11 wrapping wrong ($wide lines too wide): [$o]"
+  # K12: COLUMNS is the environment's. A leading zero (read as octal by the shell), a number too big to
+  # count with, or a missing fold must never stop the run or lose the line.
+  k12=""
+  for c_ in 089 049 0 99999999999999999999 abc; do
+    o=$(COLUMNS=$c_ AGENT_KIT_UI=1 AGENT_KIT_LIB=1 sh -c '. "$0"; UI=1; COMPACT=1; say "$1"; echo "rc=$?"' "$KIT/install.sh" "$long" 2>/dev/null | strip | tr -s ' \n' ' ')
+    case "$o" in *"review with git diff AGENTS.md) rc=0"*) ;; *) k12="$k12 $c_" ;; esac
+  done
+  o=$(COLUMNS=80 AGENT_KIT_UI=1 AGENT_KIT_LIB=1 sh -c '. "$0"; UI=1; COMPACT=1; awk() { return 127; }; say "$1"; echo "rc=$?"' "$KIT/install.sh" "$long" 2>/dev/null | strip | tr -s ' \n' ' ')
+  case "$o" in *"review with git diff AGENTS.md) rc=0"*) ;; *) k12="$k12 no-fold" ;; esac
+  o=$(COLUMNS=80 AGENT_KIT_UI=1 AGENT_KIT_LIB=1 sh -c '. "$0"; UI=1; COMPACT=1; say "  WARN: one
+        WARN: two"' "$KIT/install.sh" 2>/dev/null | strip)
+  [ "$(printf '%s\n' "$o" | grep -c 'WARN:')" = 2 ] || k12="$k12 two-verdicts"
+  [ -z "$k12" ] && pass "K12 an odd window width or a missing fold never stops the run or loses a line; two verdicts stay two lines" \
+    || bad "K12 the compact view failed for:$k12"
+  # K13: a stage title too long for the window with its counts puts the counts on a line of their own.
+  k13() { COLUMNS=$1 AGENT_KIT_UI=1 AGENT_KIT_LIB=1 sh -c '. "$0"; UI=1; COMPACT=1; sec_begin "x"; say "  + one"; say "  ~ two"
+        sec_end "Project 1 of 2: /a/fairly/long/path/to/project" done' "$KIT/install.sh" 2>/dev/null | strip; }
+  o=$(k13 60); o2=$(k13 200)
+  [ "$(printf '%s\n' "$o" | awk 'length($0) > 59' | grep -c .)" = 0 ] && has 'to/project$' "$o" && has '^    1 added / 1 updated$' "$o" \
+    && [ "$o2" = "  + Project 1 of 2: /a/fairly/long/path/to/project  1 added / 1 updated" ] \
+    && pass "K13 a stage title that would not fit with its counts puts them on the next line; a wide window keeps one line" \
+    || bad "K13 title line wrong: [$o] [$o2]"
+  # K14: the other projects an update brings along, in the compact view a sentence; plain text as it was.
+  k14() { AGENT_KIT_LIB=1 HOME="$x/h14" sh -c '. "$0"; [ "$1" = 1 ] && { UI=1; COMPACT=1; }
+        holds_kit() { case "$1" in */keep*) return 0 ;; esac; return 1; }; nat() { printf '%s' "$1"; }; list_projects ""; rm -f "$PKEEP" "$PTODO"' "$KIT/install.sh" "$1" 2>/dev/null | strip; }
+  mkdir -p "$x/h14/.the-agent-kit" && printf '/x/keep1\n/x/keep2\n/x/gone\n' > "$x/h14/.the-agent-kit/.projects"
+  o=$(AGENT_KIT_UI=1 k14 1); o2=$(k14 0)
+  [ "$o" = "2 other projects that hold the kit will be brought to it, each project's own block kept:
+      /x/keep1
+      /x/keep2
+1 listed project will be dropped from the list (moved, deleted, or the kit is no longer installed there):
+      /x/gone" ] && [ "$o2" = "------------------------------------------------------------
+YOUR OTHER PROJECTS THAT HOLD THE KIT ($x/h14/.the-agent-kit/.projects)
+  To bring to this kit, each project block kept:
+    /x/keep1
+    /x/keep2
+  To drop from the list (moved, deleted, or the kit is no longer installed there):
+    /x/gone" ] \
+    && printf '/x/keep1\n' > "$x/h14/.the-agent-kit/.projects" && has '^1 other project that holds the kit will be brought to it, its own block kept:$' "$(AGENT_KIT_UI=1 k14 1)" \
+    && pass "K14 the compact view names the other projects in a sentence, one or many; plain text is as it was" \
+    || bad "K14 project list wrong: [$o] [$o2]"
+  # K15: no project here is one line in the compact view, two in plain text.
+  ui_ "$x/h1" 1 install; o=$(strip < "$x/out"); ui_ "$x/h1" "" install
+  [ "$(printf '%s\n' "$o" | grep -c 'No project here')" = 1 ] \
+    && case "$(printf '%s\n' "$o" | tr -d ' \n')" in *"Noprojecthere:thisrunsetsupthemachineonly.Toaddthekittoaproject,run$(printf '%s' "$x" | tr -d ' ')/h1/.the-agent-kit/install.shinsideit."*) true ;; *) false ;; esac \
+    && has '^No project here (not inside a git repo' "$(cat "$x/out")" && has '^To add the kit to a project, run ' "$(cat "$x/out")" \
+    && pass "K15 with no project, the compact view says so in one line; plain text keeps its two" \
+    || bad "K15 no-project line wrong: [$(printf '%s\n' "$o" | grep -A1 'No project')]"
+  # K16: a word longer than the window (a path, a URL) is never broken: it stays whole on its own line.
+  tok=$(printf '%0100d' 0 | tr 0 x)
+  wl="  ~ update alpha bravo $tok charlie delta echo foxtrot golf hotel india juliet kilo lima mike november oscar"
+  o=$(COLUMNS=60 AGENT_KIT_UI=1 AGENT_KIT_LIB=1 sh -c '. "$0"; UI=1; COMPACT=1; say "$1"' "$KIT/install.sh" "$wl" 2>/dev/null | strip)
+  [ "$(printf '%s\n' "$o" | grep -c "$tok")" = 1 ] && printf '%s\n' "$o" | grep -q "^ *$tok\$" \
+    && [ "$(printf '%s\n' "$o" | grep -v "$tok" | awk 'length($0) > 59' | grep -c .)" = 0 ] \
+    && [ "$(printf '%s\n' "$o" | tr -s ' \n' ' ' | sed 's/^ //; s/ $//')" = "$(printf '%s' "$wl" | sed 's/^ *//')" ] \
+    && pass "K16 a word longer than the window stays whole on its own line; every other line fits and no word is lost" \
+    || bad "K16 a long word was broken: [$o]"
+  # K5: the question. d lists what was hidden and asks again; in plain text d is only "not yes", as before.
+  o=$(printf 'd\ny\n' | AGENT_KIT_UI=1 AGENT_KIT_LIB=1 sh -c '. "$0"; UI=1; COMPACT=1; has_tty() { return 0; }
+        sec_begin "plan"; say "  + add one thing"; sec_end "One change" plan; confirm && echo SAID-YES' "$KIT/install.sh" 2>/dev/null | strip)
+  o2=$(printf 'd\ny\n' | AGENT_KIT_LIB=1 sh -c '. "$0"; has_tty() { return 0; }; confirm && echo SAID-YES' "$KIT/install.sh" 2>/dev/null)
+  has '+ add one thing' "$o" && has 'SAID-YES' "$o" && [ "$(printf '%s' "$o" | grep -o 'Apply these changes' | wc -l | tr -d ' ')" = 2 ] \
+    && ! has 'SAID-YES' "$o2" && has 'Nothing changed' "$o2" \
+    && pass "K5 at the question, d lists every hidden change and asks again; only y is a yes" || bad "K5 the question is wrong: [$o] [$o2]"
+  # K6: a stage that dies prints what it was holding back.
+  o=$(AGENT_KIT_UI=1 AGENT_KIT_LIB=1 sh -c '. "$0"; UI=1; COMPACT=1; sec_begin "working"; say "  + a hidden line"; false; echo not-reached' "$KIT/install.sh" 2>/dev/null | strip); rc=$?
+  has '+ a hidden line' "$o" && ! has 'not-reached' "$o" \
+    && pass "K6 a stage that dies prints the lines it was holding back" || bad "K6 a failed stage stayed silent: [$o]"
   rm -rf "$x"
 else
   bad "no python - styled output NOT tested"
@@ -2344,6 +2672,59 @@ fi
     || bad "H26 deploy_skills left skill files behind: $(cd "$ds" && find . -type f | tr '\n' ' ')"
   rm -rf "$ds"
 ) | tee "$w.h"; grep -q '^FAIL' "$w.h" 2>/dev/null && fail=1; rm -f "$w.h"
+
+# ---------- real terminal ----------
+# Everything above runs without a terminal. util-linux script gives the installer a real pseudo-terminal, and
+# what is piped into script is typed into it: the terminal-only paths (the banner, the compact view, the
+# live question, an agent's shell on a terminal) run as a person or an agent would meet them.
+echo "== real terminal (needs util-linux script) =="
+if ! script --version 2>/dev/null | grep -q util-linux; then
+  echo "SKIP: no util-linux script here, the real-terminal cases did not run"
+else
+  rt=$(mktemp -d) || exit 2
+  esc=$(printf '\033')
+  # The screen as text: carriage returns (spinner redraws) become line breaks, escape codes go.
+  rt_txt() { tr '\r' '\n' < "$1" | sed "s/${esc}\\[[0-9;?]*[A-Za-z]//g"; }
+  rt_new() {  # $1 = name -> a fresh home and git project at $rt/$1
+    mkdir -p "$rt/$1/home/.claude" "$rt/$1/proj" && (cd "$rt/$1/proj" && git init -q) || exit 2
+  }
+  rt_run() {  # $1 = name, $2 = the command typed at the pty's shell, then extra VAR=value -> $rt/$1/out
+    n_=$1; c_=$2; shift 2
+    (cd "$rt/$n_/proj" && env -u CLAUDE_CODE_CHILD_SESSION -u CODEX_THREAD_ID -u ANTIGRAVITY_CONVERSATION_ID \
+      -u AGENT_KIT_UI -u AGENT_KIT_APPLY -u NO_COLOR -u AGENT_KIT_BANNER -u COLUMNS \
+      HOME="$rt/$n_/home" TERM=xterm KITP="$KIT" RTD="$rt/$n_" "$@" script -qec "$c_" /dev/null) > "$rt/$n_/out" 2>&1
+  }
+  # Typed answers wait at the pty until the install reads them; the feeder stays open until it is done, so
+  # script never sees the end of its input mid-run (bounded: two minutes).
+  rt_feed() {  # $1 = name, then the lines to type
+    f_=$1; shift
+    for l_ in "$@"; do printf '%s\n' "$l_"; sleep 3; done
+    i_=0; while [ ! -f "$rt/$f_/done" ] && [ "$i_" -lt 120 ]; do sleep 1; i_=$((i_ + 1)); done
+  }
+  rt_new t1
+  rt_run t1 'sh "$KITP/install.sh" check; echo "RC=$?"'; o=$(rt_txt "$rt/t1/out"); t1rc=$(printf '%s\n' "$o" | sed -n 's/^RC=//p')
+  grep -q "$esc" "$rt/t1/out" && has 'RULES + GUARDRAILS' "$o" && has 'passed' "$o" && ! has '^  OK:' "$o" \
+    && pass "T1 a person's terminal gets the banner and the compact view" \
+    || bad "T1 a real terminal did not get the compact view: $(printf '%s\n' "$o" | grep -v '^ *$' | head -12)"
+  rt_run t1 'sh "$KITP/install.sh" check; echo "RC=$?"' CODEX_THREAD_ID=x; o=$(rt_txt "$rt/t1/out")
+  ! grep -q "$esc" "$rt/t1/out" && ! has 'RULES + GUARDRAILS' "$o" && has '^  OK:' "$o" && [ -n "$t1rc" ] && has "^RC=$t1rc" "$o" \
+    && pass "T2 an agent's shell gets plain text even on a terminal, and its check exits as a person's does" \
+    || bad "T2 an agent's shell on a terminal was styled, or its check exited otherwise (person's rc=$t1rc): $(printf '%s\n' "$o" | grep 'RC=\|FAIL' | head -4)"
+  rt_new t3
+  rt_feed t3 d y | rt_run t3 'sh "$KITP/install.sh" install; echo "RC=$?"; touch "$RTD/done"'; o=$(rt_txt "$rt/t3/out")
+  between=$(printf '%s\n' "$o" | awk '/Apply these changes\?/ { n++; next } n == 1' | grep -c '+ add .*command-guard.py' || true)
+  [ "$(printf '%s\n' "$o" | grep -o 'Apply these changes?' | wc -l | tr -d ' ')" = 2 ] && [ "$between" -ge 1 ] \
+    && grep -q 'command-guard.py' "$rt/t3/home/.claude/settings.json" 2>/dev/null && has '^RC=0' "$o" \
+    && pass "T3 at the live question d lists every change and asks again, then y applies them" \
+    || bad "T3 the live question went wrong (between=$between): $(printf '%s\n' "$o" | grep -n 'Apply\|RC=\|Nothing' | head -6)"
+  rt_new t4; rt_new t4p
+  rt_feed t4 n | rt_run t4 'sh "$KITP/install.sh" install; echo "RC=$?"; touch "$RTD/done"'; o=$(rt_txt "$rt/t4/out")
+  prc=0; (cd "$rt/t4p/proj" && env -u AGENT_KIT_APPLY HOME="$rt/t4p/home" sh "$KIT/install.sh" install </dev/null >/dev/null 2>&1) || prc=$?
+  has 'Nothing changed' "$o" && ! grep -q 'command-guard.py' "$rt/t4/home/.claude/settings.json" 2>/dev/null && has "^RC=$prc\$" "$o" \
+    && pass "T4 n at the live question changes nothing, with the exit code of a plain no" \
+    || bad "T4 a no at the live question was wrong (plain rc=$prc): $(printf '%s\n' "$o" | grep -n 'Nothing\|RC=' | head -4)"
+  rm -rf "$rt"
+fi
 
 echo "---"
 [ "$fail" -eq 0 ] && echo "ALL PASS" || echo "FAILURES PRESENT"

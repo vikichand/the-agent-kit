@@ -11,6 +11,87 @@ See [`docs/branches-and-releases.md`](docs/branches-and-releases.md).
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-04
+
+### Added
+
+- **Your own words come back after a compaction (Claude Code).** Right after Claude Code compacts a
+  session, a new `SessionStart` hook prints the messages you typed in it, word for word and oldest
+  first, so instructions the summary thinned out are back in context. A header tells the agent the
+  later of two messages wins and that none of them is a new request or a new approval to push, open
+  a pull request, merge or release. Long messages are cut and, in a long session, messages from the
+  middle are left out, so the output stays under Claude Code's 10,000 character cap for a hook. Run
+  `install.sh` to wire it in; turn it off with `AGENT_KIT_NO_RESTORE=1`.
+- **The guard holds Azure DevOps and GitLab pull requests like GitHub's.** An agent could open or
+  complete a pull request with `az` or `glab` without being asked. Now `az repos pr create` and
+  `glab mr create` need you to have asked for a pull request that turn, and `glab mr merge`,
+  `az repos pr update --status completed` and anything that turns on Azure's auto-complete need you
+  to have asked for a merge. "Run glab mr create" in your message counts as asking, as
+  "run gh pr create" does.
+- The guard finds the pull request command wherever it sits among the flags, so
+  `gh pr -R owner/repo create` is held too (it was not), and so is `gh pr new`. The price: a flag
+  value that is itself one of those words, as in `glab mr list --label merge`, is held as well. In
+  your own Claude Code session that is one question; Codex, Antigravity and worker sessions are
+  refused until you ask for the pull request or merge.
+- The guard also holds a pull request opened or merged through a tool's API command: `gh api`,
+  `glab api`, `az rest` and `az devops invoke`. The check reads the command as typed and is best
+  effort: an endpoint, a method or a GraphQL query that comes from a file or a shell variable is
+  held because the guard cannot see it, while `pulls/$PR/comments` and other routes that cannot
+  open or merge are left alone. A raw HTTP client such as `curl` is not covered.
+- A project whose `.gitignore` is a link, a folder or unreadable is told to add the line by hand.
+- **A project install ignores `.claude/worktrees/`.** Claude Code creates its worktrees in that
+  folder, and unignored they show up as untracked files. When nothing ignores it yet, `install` adds
+  the line to the project's `.gitignore` under a comment that names the kit. `uninstall` takes the
+  two lines out again. An ignore line you wrote yourself is left alone, and a `.gitignore` that is a
+  link is never written through. `update` does this in every listed project, so expect a one-line
+  `.gitignore` change in each to commit. To opt out, delete the two lines: the project's record
+  remembers they were added once, and later installs leave the file alone. One limit: a kit older
+  than this release that rewrites the project's record forgets the opt-out, so the lines come back
+  once.
+
+### Fixed
+
+- **`check` no longer fails because an agent ran it.** When Codex or Antigravity ran
+  `install.sh check` (or an install, which ends with the check), the guard's self-test picked up
+  their session marker and reported "command-guard did not ask about an unrequested 'git push'",
+  exit 1. The self-test now always tests the guard as a person's session.
+- `update` removes its temporary clone when the install it hands over to fails or is interrupted.
+  It used to leave the clone behind.
+- **A statement no longer counts as a request.** "I will create the pull request myself", "the docs
+  say to open a pull request" and "I ran gh pr create and it failed" used to let a push or pull
+  request through. They grant nothing now. Each rule stops at the end of its clause, so "it says all
+  checks passed, merge it" is still a request. A list of actions is one clause ("I'll commit, push
+  and open the PR myself"), and after "the docs say to" the whole sentence is a report, so "it says
+  to push with tags, so push it" costs one question.
+
+### Changed
+
+- **A terminal now shows one line a stage.** `install`, `update` and `check` used to print every line
+  (about 150 for a first install). Each stage is now a spinner and a title while it works, then what
+  was done and a count: "31 changes", "40 added", "30 passed, 2 notes, 1 warning". The installer does,
+  asks and writes exactly what it did.
+- What needs you is still on the screen: every `!`, `WARN` and `FAIL` line, anything the installer
+  left for you to do by hand or kept because you changed it, where the backups are, and the Codex note
+  about trusting a changed hook. A stage that fails prints everything it was holding.
+- The question takes a third answer: `d` lists every change and asks again. Only `y` is a yes. When
+  there is nobody to ask, or the yes was given in advance with `AGENT_KIT_APPLY=1`, the changes to
+  your settings are listed, as before.
+- `AGENT_KIT_UI=full` gives a terminal every line in colour, which is what 0.11.0 showed.
+  `AGENT_KIT_UI=1` now means the short view without a terminal. The short view changes nothing for
+  agents, pipes and scripts: without a terminal they still get every line as plain text. An agent
+  whose tool gives its shell a terminal (Claude Code, Codex, Antigravity) gets the plain text too.
+- In that view a line wider than the window, or than 120 characters, wraps at a space and continues
+  under its text. A command that a `NOTE` from the check suggests goes on a line of its own,
+  unbroken, so it can be copied. Plain text and `AGENT_KIT_UI=full` are never wrapped.
+- A word is never split by that wrapping: one longer than the window, such as a long path, gets a
+  line to itself. When a stage's title and counts do not fit on one line, the counts go below it.
+- In that view `update` names your other projects in one plain sentence, says so in one line when
+  there is no project where you ran it, and tells you once, after the last project, to review the
+  replaced rules with `git diff AGENTS.md`.
+- `uninstall` still lists every item it will remove.
+- **`orchestrating-work`** tells a worker not to call the advisor unless its brief asks, and says
+  Explore runs on the lead's model unless the dispatch names a smaller one.
+
 ## [0.11.0] - 2026-11-29
 
 ### Added
@@ -769,7 +850,8 @@ agents. A fresh install gives you everything below.
   with no case worse, but did not make small tasks faster. Codex results are partial.
 - Pinning CI actions did not happen reliably from wording alone, so the pre-commit hook enforces it.
 
-[Unreleased]: https://github.com/vikichand/the-agent-kit/compare/v0.11.0...develop
+[Unreleased]: https://github.com/vikichand/the-agent-kit/compare/v0.12.0...develop
+[0.12.0]: https://github.com/vikichand/the-agent-kit/releases/tag/v0.12.0
 [0.11.0]: https://github.com/vikichand/the-agent-kit/releases/tag/v0.11.0
 [0.10.1]: https://github.com/vikichand/the-agent-kit/releases/tag/v0.10.1
 [0.10.0]: https://github.com/vikichand/the-agent-kit/releases/tag/v0.10.0

@@ -1,0 +1,5 @@
+{"type": "system", "subtype": "init"}
+{"type": "system", "subtype": "compact_boundary", "compact_metadata": {"trigger": "auto", "pre_tokens": 90000, "post_tokens": 9000}}
+{"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": "This session is being continued from a previous conversation. Summary: early summary."}]}}
+{"type": "assistant", "message": {"content": [{"type": "text", "text": "OK"}]}}
+{"type": "result", "subtype": "success", "is_error": false, "session_id": "sess-fixture", "total_cost_usd": 0.01, "num_turns": 1, "result": "OK"}
