@@ -43,7 +43,9 @@ See [`docs/branches-and-releases.md`](docs/branches-and-releases.md).
   two lines out again. An ignore line you wrote yourself is left alone, and a `.gitignore` that is a
   link is never written through. `update` does this in every listed project, so expect a one-line
   `.gitignore` change in each to commit. To opt out, delete the two lines: the project's record
-  remembers they were added once, and later installs leave the file alone.
+  remembers they were added once, and later installs leave the file alone. One limit: a kit older
+  than this release that rewrites the project's record forgets the opt-out, so the lines come back
+  once.
 
 ### Fixed
 
@@ -85,6 +87,8 @@ See [`docs/branches-and-releases.md`](docs/branches-and-releases.md).
   there is no project where you ran it, and tells you once, after the last project, to review the
   replaced rules with `git diff AGENTS.md`.
 - `uninstall` still lists every item it will remove.
+- **`orchestrating-work`** tells a worker not to call the advisor unless its brief asks, and says
+  Explore runs on the lead's model unless the dispatch names a smaller one.
 
 ## [0.11.0] - 2026-11-29
 
