@@ -861,7 +861,8 @@ else
   # pointed at the throwaway clone. Assert that no path the output names has vanished.
   missing=""
   for p in $(printf '%s\n' "$d" | grep -oE '/tmp/[A-Za-z0-9._/-]+' | sort -u); do
-    [ -e "$p" ] || missing="$missing $p"
+    # "$w/p" is the project U6b deleted: update names it as dropped from the list, not as a path to use.
+    [ -e "$p" ] || [ "$p" = "$w/p" ] || missing="$missing $p"
   done
   [ -z "$missing" ] && pass "U12 every path the installer prints still exists after it exits" \
                     || bad "U12 installer printed vanished path(s):$missing"
@@ -954,7 +955,8 @@ else
     && pass "A3e a guard that crashes refuses the command in-band" \
     || bad "A3e a crashing guard did not refuse the command (rc=$rc, got: $o)"
   rm -rf "$ch"
-  if command -v cmd.exe >/dev/null 2>&1; then
+  # Not under WSL: its interop finds cmd.exe, which cannot run from a Linux folder.
+  if command -v cmd.exe >/dev/null 2>&1 && [ "$(uname -s)" != Linux ]; then
     o=$(cd "$u/.agents" && printf '%s' "$push" | HOME="$ah" USERPROFILE="$(wp "$ah")" cmd.exe //d //c "$agc" 2>/dev/null)
     printf '%s' "$o" | grep -q '"decision": "deny"' \
       && pass "A3d the hook command runs under cmd /c: a force push is denied" \
