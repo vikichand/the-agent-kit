@@ -11,6 +11,17 @@ See [`docs/branches-and-releases.md`](docs/branches-and-releases.md).
 
 ## [Unreleased]
 
+### Added
+
+- **A long session no longer dies because a plugin keeps repeating its shell set-up (Claude Code).**
+  Some hooks append the same `export` lines to `CLAUDE_ENV_FILE` on every session start, and once
+  that set-up outgrows what the shell accepts, every command fails, even `echo ok`. A new
+  `SessionStart` hook removes the repeated lines on every start, resume, `/clear` and compaction,
+  keeping the last copy of each so no value changes, and tells the agent which variables were
+  repeating. `install.sh check` warns about sessions whose set-up has grown. For a session that is
+  already stuck, reopen it with `claude --resume`. Run `install.sh` to wire it in; turn it off with
+  `AGENT_KIT_NO_ENV_REPAIR=1`.
+
 ## [0.12.0] - 2026-12-04
 
 ### Added

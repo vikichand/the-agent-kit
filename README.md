@@ -115,7 +115,7 @@ see ([Limits](#limits)).
 
    | Tool | File | What is added |
    |---|---|---|
-   | Claude Code | `~/.claude/settings.json` | the command guard, the session-start check, the progress-update hooks, and the ask and deny rules |
+   | Claude Code | `~/.claude/settings.json` | the command guard, the session-start check, the shell set-up repair, the progress-update hooks, and the ask and deny rules |
    | Codex | `~/.codex/hooks.json` | the command guard, the session-start check and the progress-update hooks |
    | Codex | `~/.codex/config.toml` | approval, sandbox and network settings |
    | Antigravity | `~/.gemini/config/hooks.json` | the session-start check (a `SessionStart` hook) and the progress-update hook (a `PreInvocation` hook), each run through a launcher beside it (your other hooks there are kept) |
@@ -460,6 +460,31 @@ prints the messages you typed, word for word and oldest first, so they are back 
   not a documented contract, so a Claude Code update can make it print less or nothing until the kit
   follows.
 - **Turn it off:** set `AGENT_KIT_NO_RESTORE=1`.
+
+### When every command fails in a long session (Claude Code)
+
+**Symptom.** Every shell command fails, even `echo ok`, usually after several compactions in a long
+session. The error mentions the set-up that Claude Code runs before each command.
+
+**Cause.** A hook may write `export` lines to the file named by `CLAUDE_ENV_FILE`, and Claude Code runs
+those lines before every shell command. Some plugins' hooks run on every session start, resume,
+`/clear` and compaction, and append the same lines each time. The text grows until the shell refuses
+it (Git Bash on Windows stops near 8,186 characters), and from then on nothing runs. The agent cannot
+fix it from inside: its shell is what broke.
+
+**The repair.** A `SessionStart` hook with no matcher (`hooks/env-repair.py`) runs on every start,
+resume, `/clear`, compaction and fork. In this session's set-up files it removes an `export` line that
+repeats a later identical line in the same file, keeping the last copy, so every variable ends with the
+value it had. Anything else is left as it is, and so is a whole file that holds a heredoc or a value
+spread over several lines. When it removes something it tells the agent in one line which variables
+were repeating. `install.sh check` warns when sessions on this machine have grown set-up files.
+
+**A session that is already stuck.** Run `/compact`. If commands still fail, quit and reopen the same
+session with `claude --resume` (or `claude --continue`): the conversation is kept, and the repair runs
+before the first command. Whether `/compact` alone un-sticks a session that is already stuck is not
+verified.
+
+- **Turn it off:** set `AGENT_KIT_NO_ENV_REPAIR=1`.
 
 ### Also worth having
 

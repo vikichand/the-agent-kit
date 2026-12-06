@@ -37,7 +37,7 @@ class Box:
         shutil.copytree(os.path.join(KIT, "codex"), os.path.join(self.share, "codex"),
                         ignore=shutil.ignore_patterns("performance"))
         shutil.copytree(os.path.join(KIT, "claude", "skills"), os.path.join(self.share, "skills"))
-        for h in ("command-guard.py", "kit-check.py", "compact-restore.py", "agent-kit-check.py", "agent-kit-progress.py", "progress.py"):
+        for h in ("command-guard.py", "kit-check.py", "compact-restore.py", "env-repair.py", "agent-kit-check.py", "agent-kit-progress.py", "progress.py"):
             shutil.copy(os.path.join(KIT, "hooks", h), os.path.join(self.share, "hooks", h))
         os.makedirs(os.path.join(self.share, "git-hooks"))
         self.gitcfg = os.path.join(self.root, "gitconfig")
@@ -130,6 +130,11 @@ check("install: every Claude rule, hook and key is in place", b.rc == 0
            if any("compact-restore.py" in h["command"] for h in bl["hooks"])] == ["compact"]
       and s.get("includeGitInstructions") is False, b.out)
 c = b.json(".codex", "hooks.json")
+check("install: the set-up repair hook runs on every Claude Code session start (no matcher), never on Codex",
+      [bl.get("matcher", "none") for bl in s["hooks"]["SessionStart"]
+       if any("env-repair.py" in h["command"] for h in bl["hooks"])] == ["none"]
+      and not any("env-repair.py" in x for ev in c["hooks"] for x in commands(c, ev))
+      and "env-repair" not in json.dumps(b.json(".gemini", "config", "hooks.json")), b.out)
 check("install: Codex hooks and config.toml keys are in place",
       any("command-guard.py" in x for x in commands(c, "PreToolUse"))
       and toml(b.p(".codex", "config.toml")).get("approval_policy") == "on-request", b.out)
@@ -259,7 +264,7 @@ t = tpl_claude()
 check("uninstall removes the kit's rules, hooks and keys, and keeps the user's",
       not any(r in s.get("permissions", {}).get("deny", []) for r in t["permissions"]["deny"])
       and "Bash(user-deny *)" in s["permissions"]["deny"] and s.get("myOwnKey") is True
-      and not any("kit-check.py" in x or "compact-restore.py" in x for x in commands(s, "SessionStart"))
+      and not any("kit-check.py" in x or "compact-restore.py" in x or "env-repair.py" in x for x in commands(s, "SessionStart"))
       and not any("progress.py" in x for ev in s.get("hooks", {}) for x in commands(s, ev)), b.out)
 check("uninstall keeps a kit entry the user changed, and names it",
       any("command-guard.py" in x for x in commands(s, "PreToolUse")) and "command-guard.py" in b.out, b.out)

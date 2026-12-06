@@ -205,6 +205,14 @@ out. The output stays at or under 9,500 characters (cut messages are marked, and
 from the middle are left out). It writes nothing and is silent on any error. Off with `AGENT_KIT_NO_RESTORE=1`.
 See [Your own words back after a compaction](README.md#your-own-words-back-after-a-compaction-claude-code).
 
+**Shell set-up repair**: `env-repair.py`, a SessionStart hook with no matcher, on Claude Code only. A hook
+that appends the same `export` lines to `CLAUDE_ENV_FILE` on every session start grows the set-up Claude
+Code runs before each command until every command fails. This removes, within each of the session's
+`sessionstart-hook-*.sh` files, an export line repeated later in the same file, keeping the last copy. A
+file with a heredoc or a multi-line value is left whole. One line to the agent when it removed something,
+naming at most three variables; silent otherwise. `install.sh check` warns about grown session folders.
+Off with `AGENT_KIT_NO_ENV_REPAIR=1`. See [When every command fails in a long session](README.md#when-every-command-fails-in-a-long-session-claude-code).
+
 ## Wiring · installer · verification
 
 - **`claude/settings.json`**: kills the native attribution trailer (`attribution.commit/pr:""`) and denies

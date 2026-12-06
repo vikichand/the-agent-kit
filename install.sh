@@ -875,7 +875,7 @@ copy_share() {  # copy this kit into ~/.the-agent-kit, so the download it came f
   # Copy the WHOLE kit, not just the hooks, so the clone you ran this from becomes disposable.
   # git-hooks/ is the core.hooksPath target (those three only); hooks/ is the full set, which is
   # what the relocated install.sh compares against in check and copies from per project.
-  for h in command-guard.py kit-check.py compact-restore.py agent-kit-check.py agent-kit-progress.py progress.py mcp-orphans.py mcp-wrap.py tidy-procs.py tidy-scan.py commit-msg pre-commit pre-push; do
+  for h in command-guard.py kit-check.py compact-restore.py env-repair.py agent-kit-check.py agent-kit-progress.py progress.py mcp-orphans.py mcp-wrap.py tidy-procs.py tidy-scan.py commit-msg pre-commit pre-push; do
     case "$h" in mcp-*|tidy-*|agent-kit-*) [ -f "$KIT/hooks/$h" ] || continue ;; esac
     cp "$KIT/hooks/$h" "$st/hooks/$h"
   done
@@ -1503,6 +1503,11 @@ doctor() {
     else
       [ -n "$py" ] && HOME="$HOME" USERPROFILE="$(nat "$HOME")" $py "$KIT/hooks/kit-check.py" --doctor 2>/dev/null || true
     fi
+  fi
+  # Claude Code session folders whose set-up files a hook keeps appending to: past a point every command fails.
+  if [ -n "$py" ] && [ -f "$KIT/hooks/env-repair.py" ]; then
+    ed=$(HOME="$HOME" USERPROFILE="$(nat "$HOME")" $py "$KIT/hooks/env-repair.py" --doctor 2>/dev/null) || true
+    [ -z "$ed" ] || say "$ed"
   fi
   for h in mcp-orphans.py mcp-wrap.py tidy-procs.py tidy-scan.py; do
     if [ -f "$KIT/hooks/$h" ]; then say "  OK:   hooks/$h present"; else say "  NOTE: hooks/$h unavailable in this kit copy"; fi

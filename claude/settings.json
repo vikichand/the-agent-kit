@@ -73,6 +73,15 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "__PY__ \"__AGENT_KIT__/hooks/env-repair.py\"",
+            "timeout": 10
+          }
+        ]
       }
     ],
     "PostToolUse": [
