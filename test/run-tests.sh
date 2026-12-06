@@ -40,6 +40,7 @@ if [ -n "$PY" ]; then
   $PY "$KIT/test/adherence_harness_cases.py" || bad "adherence harness cases (summary, speed panel)"
   $PY "$KIT/test/compaction_cases.py" || bad "compaction harness cases (stream parser, scorer)"
   $PY "$KIT/test/compact_restore_cases.py" || bad "compaction restore hook cases"
+  $PY "$KIT/test/env_repair_cases.py" || bad "shell set-up repair hook cases"
 else
   bad "no working python found - command-guard NOT tested (install Python 3)"
 fi
