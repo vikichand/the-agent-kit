@@ -102,6 +102,14 @@ hook(os.path.join(d, "sessionstart-hook-0.sh"))
 check("a repeat that a line between the copies reads, and a line that expands a variable, are kept",
       read(d, "sessionstart-hook-0.sh") == refs, read(d, "sessionstart-hook-0.sh"))
 
+big = b"export AK_BIG=1\nexport AK_OTHER=\"$HOME\"\n" * 40000   # 1.6 MB, under the 2 MB limit
+d = session("big", {"sessionstart-hook-0.sh": big})
+t0 = time.time()
+hook(os.path.join(d, "sessionstart-hook-0.sh"))
+check("80,000 lines are repaired in linear time, well inside the hook's time limit",
+      time.time() - t0 < 5 and read(d, "sessionstart-hook-0.sh").count(b"export AK_BIG=1\n") == 1,
+      "%.1fs" % (time.time() - t0))
+
 crlf = b"export AK_C=1\r\nexport AK_D=2\r\nexport AK_C=1\r\nexport AK_D=2"
 d = session("crlf", {"sessionstart-hook-0.sh": crlf})
 hook(os.path.join(d, "sessionstart-hook-0.sh"))

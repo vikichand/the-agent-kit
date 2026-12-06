@@ -30,9 +30,10 @@ as it was, and the hook exits 0 on every path, so it can never block a session.
 
 Opt out: AGENT_KIT_NO_ENV_REPAIR=1.
 """
-import glob, os, re, stat, sys, tempfile
+import bisect, glob, os, re, stat, sys, tempfile
 
 EXPORT = re.compile(r"^\s*export\s+([A-Za-z_][A-Za-z0-9_]*)=")
+READ = re.compile(r"\$\{?([A-Za-z_][A-Za-z0-9_]*)")
 MAX_BYTES = 2 * 1024 * 1024
 MAX_FILES = 50
 MAX_DIRS = 500
@@ -57,6 +58,10 @@ def dedupe(data):
     if any(not quotes_even(t) or t.endswith("\\") for t in texts):
         return data, {}
     last = {t: i for i, t in enumerate(texts)}
+    reads = {}   # name -> the lines that read $NAME, built once so a huge file stays linear
+    for i, t in enumerate(texts):
+        for name in set(READ.findall(t)):
+            reads.setdefault(name, []).append(i)
     drop, removed = set(), {}
     for i, t in enumerate(texts):
         m = EXPORT.match(t)
@@ -64,8 +69,9 @@ def dedupe(data):
         if not m or j == i or "$" in t or "`" in t:
             continue
         name = m.group(1)
-        reads = re.compile(r"\$\{?%s\b" % name)
-        if any(reads.search(texts[k]) for k in range(i + 1, j)):
+        at = reads.get(name, ())
+        k = bisect.bisect_right(at, i)
+        if k < len(at) and at[k] < j:
             continue
         drop.add(i)
         removed[name] = removed.get(name, 0) + 1
