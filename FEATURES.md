@@ -171,7 +171,8 @@ a quoted path to a hook). An unrequested push, pull request or merge asks on Cla
 refused on Codex and Antigravity, which cannot ask, and in any session another agent started.
 A **best-effort prompt nudge, not a boundary.** Flags hook-disable vectors (`--no-verify`, CLI `core.hooksPath`),
 direct `.git/config` / `GIT_CONFIG_GLOBAL` writes, force/delete push, and destructive commands
-(`rm -rf`, `reset --hard`, `clean`, `branch -D`, `curl|sh`). Wrapper/case/bundle/abbreviation-aware.
+(`rm -rf`, `reset --hard`, `clean`, `branch -D`, `curl|sh`, a process kill by name such as `taskkill /IM` or
+`pkill`; a kill by process id runs). Wrapper/case/bundle/abbreviation-aware.
 `rm -rf` on regenerable build output (`node_modules`, `dist`, `.next`, `__pycache__`, ...) stays **silent**, so the
 prompt keeps meaning something; the allowlist fails closed on globs, `..`, absolute/`~`/drive paths, and any
 stray operand.

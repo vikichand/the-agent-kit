@@ -640,6 +640,43 @@ CASES = [
     # the turn-grant file is the hook's to write, never the agent's
     ("printf '{\"authorized\":[\"push\"]}' > $TEMP/agent-kit-grant-abc.json", "ask", "ask"),
     ("echo x > /tmp/agent-kit-grant-s.json",           "deny", "deny"),
+    # A kill by NAME stops every process with that name, the user's own apps and other sessions' servers
+    # included: held. A kill by process id passes.
+    ("taskkill /IM node.exe /F",                       "ask",  "ask"),
+    ("taskkill /F /T /im node.exe",                    "ask",  "ask"),
+    ("taskkill //IM node.exe //F",                     "ask",  "ask"),
+    ("TASKKILL.EXE /f /IM python.exe",                 "deny", "deny"),
+    ("Stop-Process -Name node",                        "ask",  "ask"),
+    ("stop-process -name node -Force",                 "deny", "deny"),
+    ("Stop-Process -ProcessName node",                 "ask",  "ask"),
+    ("Stop-Process -Name:node",                        "ask",  "ask"),
+    ("spps -Name node",                                "ask",  "ask"),
+    ("kill -Name node",                                "ask",  "ask"),
+    ("Get-Process node | Stop-Process",                "ask",  "ask"),
+    ("Get-Process -Name node | Stop-Process -Force",   "ask",  "ask"),
+    ("gps node | kill",                                "ask",  "ask"),
+    ("pkill -f vite",                                  "ask",  "ask"),
+    ("pkill node",                                     "deny", "deny"),
+    ("killall node",                                   "ask",  "ask"),
+    ("wmic process where name=\"node.exe\" delete",    "ask",  "ask"),
+    ("wmic process where \"name='node.exe'\" call terminate", "ask", "ask"),
+    ("npm test; pkill -f vite",                        "ask",  "ask"),
+    ("taskkill /PID 123 /F",                           "ask",  "silent"),
+    ("taskkill /F /PID 123 /T",                        "deny", "silent"),
+    ("Stop-Process -Id 123",                           "ask",  "silent"),
+    ("Stop-Process -Id 123 -Force",                    "deny", "silent"),
+    ("Get-Process -Id 123 | Stop-Process",             "ask",  "silent"),
+    ("$p | Stop-Process",                              "ask",  "silent"),   # the process this session started
+    ("kill 123",                                       "ask",  "silent"),
+    ("kill -9 $pid",                                   "deny", "silent"),
+    ("kill %1",                                        "ask",  "silent"),
+    ("kill -n 9 123",                                  "ask",  "silent"),   # bash: -n is the signal number
+    ("wmic process where processid=123 delete",        "ask",  "silent"),
+    ("Get-Process node",                               "ask",  "silent"),
+    # the words as data follow the rule for every other command: only the command's own name counts
+    ('git commit -m "use pkill"',                      "ask",  "silent"),
+    ("echo taskkill /IM x",                            "ask",  "silent"),
+    ("grep -rn killall docs",                          "ask",  "silent"),
 ]
 
 # Turn-scoped grants: a git-write runs without a prompt ONLY when the user's message authorized that

@@ -828,6 +828,32 @@ def pull_request(verb, rest):
     return next((f for f in found if f[1] == "merge"), found[0] if found else None)
 
 
+KILL_HOLD = ("this stops every process with that name, including ones this session did not start (the user's own "
+             "apps, other sessions' servers). Stop the process id you started instead: taskkill /PID, "
+             "Stop-Process -Id or kill with the id.")
+# Get-Process by name piped into Stop-Process: split_ops cuts the pipe, so it is read on the whole line.
+_KILL_PIPE = re.compile(r"\b(?:get-process|gps)\b(?![^|;&\n]*\s-id\b)[^|;&\n]*\|\s*(?:stop-process|spps|kill)\b", re.I)
+
+
+def kills_by_name(verb, rest):
+    """A kill that targets a process by name or pattern rather than by id."""
+    low = [a.lower() for a in rest]
+    if verb in ("pkill", "killall"):
+        return True
+    if verb == "taskkill":
+        return any(re.fullmatch(r"[/-]{1,2}im", a) for a in low)   # //IM is /IM as written from Git Bash
+    if verb in ("stop-process", "spps", "kill"):
+        # PowerShell takes any unambiguous prefix (-N, -Na). Bash's kill -n is a signal number, so kill needs -na.
+        least = 3 if verb == "kill" else 2
+        return any(len(n) >= least and ("-name".startswith(n) or "-processname".startswith(n))
+                   for n in (a.split(":")[0] for a in low if a.startswith("-")))
+    if verb == "wmic":
+        line = " ".join(low)
+        return "process" in low and bool(re.search(r"\bname\s*(?:=|like\b)", line)
+                                         and re.search(r"\b(?:delete|terminate)\b", line))
+    return False
+
+
 def classify(tokens, decision, grants=frozenset()):
     toks = verb_tokens(tokens)
     if not toks:
@@ -876,6 +902,9 @@ def classify(tokens, decision, grants=frozenset()):
         if grant in grants:
             return "allow", GRANT_OK % name
         return ("deny", PR_HOLD % name) if HOLD else ("ask", name + _ASK)
+
+    if kills_by_name(verb, rest):
+        return decision, KILL_HOLD
 
     if verb == "rm":
         ftoks = flags_only(rest, ())
@@ -1392,7 +1421,7 @@ def main():
             if not dest or not contained(dest[0].rstrip("/\\") + "/x"):   # the folder itself, or inside
                 RELATIVE_OK = False
     rank = {"allow": 0, "ask": 1, "deny": 2}
-    best = None
+    best = (args.decision, KILL_HOLD) if _KILL_PIPE.search(cmd) else None
     for part in split_ops(cmd):
         try:
             words = shlex.split(part)
