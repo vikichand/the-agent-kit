@@ -57,6 +57,9 @@ See [`docs/branches-and-releases.md`](docs/branches-and-releases.md).
   refused under a plain "push", for `main`, `master`, `develop` and `release/*` however spelled
   (`heads/main`), for a name shaped like a version tag (`v1.2.0`) or under `tags/`, for a remote
   given as a URL or path, for a branch name the guard cannot read, and beside a forced push.
+- **The report skill now checks the render against its source.** A renderer dropped 11 of 27 items from
+  one report without an error. The `generating-reports` skill now says to count the tables, list items
+  and cards in the page against the markdown, and to open the page.
 
 ### Fixed
 
