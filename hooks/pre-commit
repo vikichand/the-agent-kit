@@ -1,5 +1,5 @@
 #!/bin/sh
-# pre-commit hook: block commits that stage obvious secrets, GitHub Actions pinned to a floating tag, or CI steps that cannot fail.
+# pre-commit hook: block commits that stage obvious secrets, GitHub Actions pinned to a floating tag, CI steps that cannot fail, or unresolved merge conflict markers.
 #
 # Runs at the GIT layer, so it protects Claude Code, Codex, plain `git`, AND MCP-driven commits
 # alike - the one enforcement point below the tool layer. Fail-CLOSED: a detected secret blocks
@@ -60,6 +60,38 @@ failopen=$(git diff --cached --no-color -U0 --diff-filter=ACMRT -- '.github/work
   | grep -vE '^[[:space:]]*#' | grep -v 'gate-exempt:' \
   | grep -E '(^|[{,[:space:]-])["'\'']?continue-on-error["'\'']?[[:space:]]*:[[:space:]]*["'\'']?[Tt][Rr][Uu][Ee]["'\'']?([[:space:]}#,]|$)')
 
+# Unresolved merge conflict markers. A review of real projects found files committed with them, and the
+# file then breaks at build or run time, or ships the wrong half of the merge. Blocked when ONE file's added
+# lines hold both an opening and a closing marker, each at column one; a lone `=======` never counts, since it
+# is a Markdown setext underline and an RST heading. Only ADDED lines are checked, so an old file you did not
+# touch never blocks. In docs the staged file is read and markers inside a ``` or ~~~ fence are skipped, so a
+# page that shows what a conflict looks like passes. A fixture that holds markers on purpose says so anywhere
+# in its added lines: `conflict-marker-exempt: <reason>`. Binary files have no added lines, so are skipped.
+# The per-file pass runs only when the whole diff holds both markers, so a normal commit costs one grep.
+conflicts=""
+if printf '%s\n' "$added" | tr -d '\r' | grep -qE '^\+<<<<<<<( |$)' \
+   && printf '%s\n' "$added" | tr -d '\r' | grep -qE '^\+>>>>>>>( |$)'; then
+  conflicts=$(git diff --cached --name-only --diff-filter=ACMRT -z 2>/dev/null | tr '\0' '\n' \
+    | while IFS= read -r f; do
+        a=$(git diff --cached --no-color -U0 -- ":(literal)$f" 2>/dev/null \
+          | grep -E '^\+' | grep -vE '^\+\+\+' | tr -d '\r' | sed 's/^+//')
+        printf '%s\n' "$a" | grep -qE '^<<<<<<<( |$)' || continue
+        printf '%s\n' "$a" | grep -qE '^>>>>>>>( |$)' || continue
+        printf '%s\n' "$a" | grep -q 'conflict-marker-exempt:' && continue
+        case "$f" in
+          *.md|*.markdown|*.mdx|*.rst|*.txt|*.adoc)
+            git show ":$f" 2>/dev/null | awk '
+              { sub(/\r$/, ""); l = $0; sub(/^ ? ? ?/, "", l) }
+              fence == "" && (l ~ /^```/ || l ~ /^~~~/) { fence = substr(l, 1, 3); next }
+              fence != "" { if (index(l, fence) == 1) fence = ""; next }
+              /^<<<<<<<( |$)/ { o = 1 }
+              /^>>>>>>>( |$)/ { c = 1 }
+              END { exit !(o && c) }' || continue ;;
+        esac
+        printf '%s\n' "$f"
+      done)
+fi
+
 rc=0
 if [ -n "$hits" ]; then
   { echo "the-agent-kit pre-commit: possible secret(s) in staged changes - commit BLOCKED:"
@@ -83,6 +115,14 @@ if [ -n "$failopen" ]; then
     printf '%s\n' "$failopen" | sed 's/^[[:space:]]*/  - /'
     echo "A gate that reports green when it fails proves nothing. Fix the failing step, or scope the exception."
     echo "If this step truly must not block the build, say why on the same line:  # gate-exempt: <reason>"
+  } >&2
+  rc=1
+fi
+if [ -n "$conflicts" ]; then
+  { echo "the-agent-kit pre-commit: unresolved merge conflict markers - commit BLOCKED:"
+    printf '%s\n' "$conflicts" | sed 's/^/  - /'
+    echo "Resolve the conflict in each file, then stage it again."
+    echo "If a file holds markers on purpose (a test fixture), say so in it:  conflict-marker-exempt: <reason>"
   } >&2
   rc=1
 fi
