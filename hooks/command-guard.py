@@ -854,6 +854,22 @@ def kills_by_name(verb, rest):
     return False
 
 
+def _git_sub(rest):
+    """(subcommand, its arguments) after git's global options."""
+    j = 0
+    while j < len(rest):
+        t = rest[j]
+        if not t.startswith("-"):
+            break
+        if "=" in t:
+            j += 1
+        elif t in GIT_GLOBAL_VALUE:
+            j += 2
+        else:
+            j += 1
+    return (rest[j] if j < len(rest) else ""), rest[j + 1:]
+
+
 def classify(tokens, decision, grants=frozenset()):
     toks = verb_tokens(tokens)
     if not toks:
@@ -862,19 +878,7 @@ def classify(tokens, decision, grants=frozenset()):
     rest = toks[1:]
 
     if verb == "git":
-        j = 0
-        while j < len(rest):
-            t = rest[j]
-            if not t.startswith("-"):
-                break
-            if "=" in t:
-                j += 1
-            elif t in GIT_GLOBAL_VALUE:
-                j += 2
-            else:
-                j += 1
-        sub = rest[j] if j < len(rest) else ""
-        args = rest[j + 1:]
+        sub, args = _git_sub(rest)
         if sub == "push":
             if is_force_push(args):
                 return "deny", FORCE_DENY
@@ -958,13 +962,13 @@ def strip_message_heredocs(cmd):
     return _MSG_HEREDOC.sub(strip, cmd)
 
 
-def split_ops(cmd):
+def split_ops(cmd, with_ops=False):
     """Split a command line into segments on shell operators (&& || ; | & newline) that sit OUTSIDE
     quotes. Best-effort, like the rest of this file, but quote-aware so a metacharacter INSIDE a
     commit message (`-m "fix; ship"`) no longer chops the command and drops it past classification -
     which mattered less when a settings ask-rule was the commit gate, and matters now that the guard
-    is."""
-    parts, buf, i, n, q = [], [], 0, len(cmd), None
+    is. With `with_ops`, (segment, the operator after it) pairs."""
+    parts, ops, buf, i, n, q = [], [], [], 0, len(cmd), None
     while i < n:
         c = cmd[i]
         if q:
@@ -979,12 +983,48 @@ def split_ops(cmd):
         if c == "\\" and i + 1 < n:
             buf.append(c); buf.append(cmd[i + 1]); i += 2; continue
         if cmd[i:i + 2] in ("&&", "||"):
-            parts.append("".join(buf)); buf = []; i += 2; continue
+            parts.append("".join(buf)); ops.append(cmd[i:i + 2]); buf = []; i += 2; continue
         if c in ";|&\n\r":
-            parts.append("".join(buf)); buf = []; i += 1; continue
+            parts.append("".join(buf)); ops.append(c); buf = []; i += 1; continue
         buf.append(c); i += 1
     parts.append("".join(buf))
-    return parts
+    return list(zip(parts, ops + [""])) if with_ops else parts
+
+
+PIPE_GATE_HOLD = ("a pipe returns the exit code of its last command, so this commit or push runs even when the "
+                  "gate before it fails. Run the gate on its own, or add `set -o pipefail` first.")
+_GATE = re.compile(r"\b(?:tests?|check|lint|typecheck|tsc|build|pytest|vitest|jest|mocha|make|gradlew?|mvn|"
+                   r"run-tests|clippy)\b|\b(?:npm|pnpm|yarn|bun)\s+run\b|\bgo\s+vet\b", re.I)
+_NOT_GATE = {"git", "grep", "rg", "echo", "printf", "cat", "ls", "find", "head", "tail", "wc"}   # reads that mention a word
+
+
+def piped_gate_then_ship(cmd):
+    """True when a git commit or push follows a pipeline that starts with a gate (`npm test | tail`), with no
+    `set -o pipefail` before it and no ${PIPESTATUS[...]} test anywhere in the line.
+    ponytail: POSIX shells only. PowerShell's pipeline reports success differently and is not read here."""
+    if "PIPESTATUS" in cmd:
+        return False
+    pipefail = pending = False
+    pipeline = []
+    # `2>&1` and `&>` are redirects, not the & operator that would end a pipeline
+    for seg, op in split_ops(re.sub(r"[0-9]*>&[0-9-]*|&>>?", " ", cmd), with_ops=True):
+        try:
+            toks = shlex.split(seg)
+        except ValueError:
+            toks = seg.split()
+        toks = verb_tokens([t for t in toks if t not in SHELL_KEYWORDS])
+        if toks:
+            verb = base(toks[0]).lower()
+            if pending and verb == "git" and _git_sub(toks[1:])[0] in ("commit", "push"):
+                return True
+            pipefail = pipefail or (verb == "set" and "pipefail" in toks)
+            pipeline.append(toks)
+        if op != "|":
+            if len(pipeline) > 1 and not pipefail and base(pipeline[0][0]).lower() not in _NOT_GATE \
+                    and _GATE.search(" ".join(pipeline[0])):
+                pending = True
+            pipeline = []
+    return False
 
 
 OVERRIDE_VAR = re.compile(r"AGENT_KIT_(?:RELEASE|ALLOW_FORCE|APPLY)$")
@@ -1422,6 +1462,8 @@ def main():
                 RELATIVE_OK = False
     rank = {"allow": 0, "ask": 1, "deny": 2}
     best = (args.decision, KILL_HOLD) if _KILL_PIPE.search(cmd) else None
+    if not POWERSHELL and piped_gate_then_ship(cmd):
+        best = (args.decision, PIPE_GATE_HOLD)
     for part in split_ops(cmd):
         try:
             words = shlex.split(part)

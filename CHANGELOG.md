@@ -25,6 +25,12 @@ See [`docs/branches-and-releases.md`](docs/branches-and-releases.md).
   now asks before a kill by name or pattern (`taskkill /IM`, `Stop-Process -Name`,
   `Get-Process <name> | Stop-Process`, `pkill`, `killall`, `wmic process where name=... delete`), and
   tells the agent to stop the process id it started instead. A kill by process id runs as before.
+- **A failed test run no longer gets committed through a pipe.** In `npm test | tail -5 && git commit`
+  the pipe returns the exit code of `tail`, so the commit ran even when the tests failed. The command
+  guard now asks before a commit or push that follows a piped gate (tests, lint, typecheck, build) on
+  the same line, and tells the agent to run the gate on its own or add `set -o pipefail`. A gate with
+  no pipe, a pipe that is no gate, and a line with `set -o pipefail` or a `${PIPESTATUS[0]}` test run
+  as before.
 
 ## [0.12.0] - 2026-12-04
 

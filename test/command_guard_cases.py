@@ -677,6 +677,24 @@ CASES = [
     ('git commit -m "use pkill"',                      "ask",  "silent"),
     ("echo taskkill /IM x",                            "ask",  "silent"),
     ("grep -rn killall docs",                          "ask",  "silent"),
+    # A pipe returns its last command's exit code, so `gate | tail && git commit` commits after a failed
+    # gate: held. A gate on its own, a pipe that is no gate, pipefail and PIPESTATUS pass.
+    ("npm test | tail -5 && git commit -m x",          "ask",  "ask"),
+    ("pytest 2>&1 | tail -20 && git commit -m x",      "ask",  "ask"),
+    ("sh test/run-tests.sh | tail -3; git commit -am x", "ask", "ask"),
+    ("cargo test | tee log\ngit commit -m x",          "ask",  "ask"),
+    ("npm run build | tail && git commit -m x",        "deny", "deny"),
+    ("sh install.sh check | tail -3 && git commit -m x", "ask", "ask"),
+    ("go vet ./... | head && git commit -m x",         "ask",  "ask"),
+    ("git diff --stat | tail -3 && git commit -m x",   "ask",  "silent"),
+    ("sh test/run-tests.sh && git commit -m x",        "ask",  "silent"),
+    ("npm test | tail -5",                             "ask",  "silent"),
+    ("set -o pipefail; npm test | tail -5 && git commit -m x", "ask", "silent"),
+    ("set -euo pipefail\npytest | tail && git commit -m x", "ask", "silent"),
+    ("npm test | tee log; [ ${PIPESTATUS[0]} -eq 0 ] && git commit -m x", "ask", "silent"),
+    ("grep -rn test src | wc -l && git commit -m x",   "ask",  "silent"),   # a search is not a gate
+    ("git commit -m x && npm test | tail",             "ask",  "silent"),   # the commit comes first
+    ('git commit -m "npm test | tail && git commit"',  "ask",  "silent"),   # a message is data
 ]
 
 # Turn-scoped grants: a git-write runs without a prompt ONLY when the user's message authorized that
@@ -688,6 +706,8 @@ GRANT_CASES = [
     ("git commit -m 'fix; ship it'", {"commit"},               "ask",  "silent"),  # metachar in msg
     ("git push",                     {"push"},                 "ask",  "allow"),
     ("git push origin main",         {"push"},                 "ask",  "allow"),
+    ("npm test | tail -5 && git push", {"push"},               "ask",  "ask"),    # a piped gate before it
+    ("npm test && git push",         {"push"},                 "ask",  "allow"),
     ("gh pr create -t x -b y",       {"pr"},                   "ask",  "allow"),
     ("gh --repo o/r pr create",      {"pr"},                   "ask",  "allow"),
     ("az repos pr create --title x", {"pr"},                   "ask",  "allow"),

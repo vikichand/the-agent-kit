@@ -172,7 +172,8 @@ refused on Codex and Antigravity, which cannot ask, and in any session another a
 A **best-effort prompt nudge, not a boundary.** Flags hook-disable vectors (`--no-verify`, CLI `core.hooksPath`),
 direct `.git/config` / `GIT_CONFIG_GLOBAL` writes, force/delete push, and destructive commands
 (`rm -rf`, `reset --hard`, `clean`, `branch -D`, `curl|sh`, a process kill by name such as `taskkill /IM` or
-`pkill`; a kill by process id runs). Wrapper/case/bundle/abbreviation-aware.
+`pkill`; a kill by process id runs), and a commit or push after a piped gate (`npm test | tail && git commit`),
+which would run even when the gate fails. Wrapper/case/bundle/abbreviation-aware.
 `rm -rf` on regenerable build output (`node_modules`, `dist`, `.next`, `__pycache__`, ...) stays **silent**, so the
 prompt keeps meaning something; the allowlist fails closed on globs, `..`, absolute/`~`/drive paths, and any
 stray operand.

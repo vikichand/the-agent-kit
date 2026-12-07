@@ -867,7 +867,10 @@ and neither is `rm` run through `find -exec` or `wsl`. A pipe into a shell asks 
 (`curl`, `wget`, `iwr`, `irm`, `DownloadString`) feeds it. A process kill by name or pattern asks
 (`taskkill /IM`, `Stop-Process -Name`, `Get-Process <name> | Stop-Process`, `pkill`, `killall`,
 `wmic process where name=... delete`), because it also stops the user's own apps and other sessions'
-servers; a kill by process id (`taskkill /PID`, `Stop-Process -Id`, `kill 123`) runs.
+servers; a kill by process id (`taskkill /PID`, `Stop-Process -Id`, `kill 123`) runs. A `git commit` or
+`git push` that follows a piped gate on the same line (`npm test | tail -5 && git commit ...`) asks,
+because a pipe returns the exit code of its last command and the commit would run after a failed gate;
+the gate on its own, `set -o pipefail` first, or a `${PIPESTATUS[0]}` test runs.
 On Claude Code the same file also runs as a **`UserPromptSubmit`** hook (`--event userprompt`), where it
 reads your message and records which git-writes you authorized for that turn: the grant described below.
 A chained command takes the most restrictive verdict across its segments (deny > ask > allow), so a
@@ -932,7 +935,8 @@ These config choices are deliberate, because the obvious "more locked down" sett
 - **The agent asks only where a human must decide.** It is meant to work like a senior engineer: judge
   what is safe, do it, and report. In about 3,570 sessions the owner approved 1,448 of 1,452 guard prompts,
   so 0.6.3 cut them down. What still asks: deleting outside the project or the temp folder, `dd`/`mkfs`,
-  piping a download into a shell, killing a process by name, the guard's own overrides (`AGENT_KIT_APPLY`, `AGENT_KIT_RELEASE`,
+  piping a download into a shell, killing a process by name, a commit or push after a piped gate
+  (`npm test | tail && git commit`), the guard's own overrides (`AGENT_KIT_APPLY`, `AGENT_KIT_RELEASE`,
   `AGENT_KIT_ALLOW_FORCE`). A push, pull request or merge you did not ask for also asks on Claude Code: one key
   on its approval card, and you never type the command yourself. (Codex and Antigravity cannot ask, so
   there it is refused and the agent reports its commits ready.) Commits, deletes inside
