@@ -2,7 +2,7 @@
 """Tests for hooks/turn-end.py, the Stop hook that sends the agent back once when its last message lists work
 still to do, or offers to continue, without saying the user is needed. Run: py -3 test/turn_end_cases.py
 Offline: each case runs the hook with JSON on stdin and a clean environment."""
-import json, os, subprocess, sys
+import json, os, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HOOK = os.path.join(os.path.dirname(HERE), "hooks", "turn-end.py")
@@ -95,6 +95,17 @@ check("a finished background task does not silence it",
 check("silent with AGENT_KIT_NO_LEFTOVERS_CHECK=1", silent(hook(OFFER, env={"AGENT_KIT_NO_LEFTOVERS_CHECK": "1"})))
 check("silent and exit 0 on malformed input",
       all(silent(hook(raw=r)) for r in ("not json", "", "[1, 2]", json.dumps({"last_assistant_message": 7}))))
+FILLER = "The tokenizer change touched the parser and its tests, and the suite is green. " * 300
+check("fires on a long message whose final paragraph is Want me to continue?",
+      fired(hook("Done.\n\n" + FILLER + "\n\nWant me to continue?")))
+check("silent on a long message with a leftovers list only in its first lines and a clean completion last "
+      "(the intended ceiling: only the last 4,000 characters are read)",
+      silent(hook(LEFT + "\n" + FILLER + "\n\nAll of it is done and tested.")))
+t0 = time.time()
+res = hook("i can do " * 11000)
+check("a 100 KB message of repeated 'i can do ' returns in under 2 seconds", silent(res) and time.time() - t0 < 2,
+      "%s in %.1fs" % (res, time.time() - t0))
+
 out, rc = hook(OFFER)
 check("the output is the documented Stop block shape with one single-line reason",
       fired((out, rc)) and len(out.strip().splitlines()) == 1, out)

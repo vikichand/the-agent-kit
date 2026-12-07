@@ -21,7 +21,7 @@ import json, os, re, sys
 OFFERS = (r"\b(?:do you )?want me to\b", r"\bwould you like me to\b",
           r"\b(?:shall|should) i (?:proceed|continue|go ahead|carry on|keep going|finish)\b",
           r"\blet me know if you(?:'d| would)? (?:like|want) me to\b",
-          r"\bi can (?:do|tackle|handle|take|pick up|start|continue|finish)\b[^.?!\n]*\bif you(?:'d)? (?:want|like)\b",
+          r"\bi can (?:do|tackle|handle|take|pick up|start|continue|finish)\b[^.?!\n]{0,200}\bif you(?:'d)? (?:want|like)\b",
           r"\bready to (?:continue|proceed|keep going) when you are\b",
           r"\bhappy to (?:continue|keep going|carry on)\b")
 LABELS = (r"what(?:'s| is) left", r"left", r"remaining", r"still to do", r"not (?:yet )?done", r"next steps?",
@@ -64,6 +64,9 @@ def sentences(text):
 
 
 def should_block(text):
+    # The ending is what matters, and a whole long message cost 24 seconds against a 10 second timeout.
+    # ponytail: leftovers listed only before the last 4,000 characters are not seen.
+    text = text[-4000:]
     lines = [l.strip(" \t>*_") for l in text.strip().splitlines() if l.strip()]
     if not lines or QUIET in text.lower() or lines[-1].lower().startswith("estimated eta:"):
         return False
