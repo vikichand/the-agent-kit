@@ -885,7 +885,10 @@ floating tag or branch** (`@v4`, `@main`) in a workflow file: a tag can be moved
 you reviewed it, a full commit SHA cannot. Only lines you add are checked, so an old unpinned step never
 blocks an unrelated commit; local actions and digest-pinned images pass, and a line that genuinely
 cannot be pinned says why with `# pin-exempt: <reason>`. It also **blocks an added `continue-on-error: true`** in a workflow file, which lets a failing step pass the build; `# gate-exempt: <reason>` on the same line allows it. The eval showed the rule does not fire from
-wording alone, which is why it is enforced here rather than asked for.
+wording alone, which is why it is enforced here rather than asked for. It also **blocks unresolved merge
+conflict markers**: a file whose added lines hold both a `<<<<<<<` and a `>>>>>>>` line. A lone `=======`
+never counts, markers inside a code fence in a Markdown, RST, AsciiDoc or text file pass, and a test fixture
+that holds them on purpose says `conflict-marker-exempt: <reason>` anywhere in the file.
 
 **MCP orphans** (`hooks/mcp-wrap.py`, `hooks/mcp-orphans.py`): a launch wrapper and a reaper for MCP servers left running when the agent is killed. Details, adoption commands and measurements: [`docs/mcp-orphans.md`](docs/mcp-orphans.md).
 

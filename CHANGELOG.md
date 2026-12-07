@@ -13,6 +13,12 @@ See [`docs/branches-and-releases.md`](docs/branches-and-releases.md).
 
 ### Added
 
+- **A commit that adds unresolved merge conflict markers is blocked.** A review of real projects found
+  files committed with `<<<<<<<` and `>>>>>>>` lines still in them. The git `pre-commit` hook now refuses a
+  commit when one file's added lines hold both, and names the file. A lone `=======` never counts, markers
+  inside a code fence in a doc pass, an old file you did not touch never blocks, and a test fixture that
+  holds markers on purpose says `conflict-marker-exempt: <reason>`.
+
 - **A turn no longer ends on a list of work the agent could still do (Claude Code).** Ending with "What's
   left" items it could do itself, or "Want me to continue?", was the most repeated complaint, and the rule
   against it did not hold. A new `Stop` hook sends the agent back once when its last message lists leftovers
