@@ -41,6 +41,26 @@ See [`docs/branches-and-releases.md`](docs/branches-and-releases.md).
   repeating. `install.sh check` warns about sessions whose set-up has grown. For a session that is
   already stuck, reopen it with `claude --resume`. Run `install.sh` to wire it in; turn it off with
   `AGENT_KIT_NO_ENV_REPAIR=1`.
+- **An agent no longer stops your own apps or another session's server by name.** The command guard
+  now asks before a kill by name or pattern (`taskkill /IM`, `Stop-Process -Name`,
+  `Get-Process <name> | Stop-Process`, `pkill`, `killall`, `wmic process where name=... delete`), and
+  tells the agent to stop the process id it started instead. A kill by process id runs as before.
+- **A failed test run no longer gets committed through a pipe.** In `npm test | tail -5 && git commit`
+  the pipe returns the exit code of `tail`, so the commit ran even when the tests failed. The command
+  guard now asks before a commit or push that follows a piped gate (tests, lint, typecheck, build) on
+  the same line, and tells the agent to run the gate on its own or add `set -o pipefail`. A gate with
+  no pipe, a pipe that is no gate, and a line with `set -o pipefail` or a `${PIPESTATUS[0]}` test run
+  as before.
+- **"merge" and "release" now cover deleting the merged branch on the remote.** Before, the agent
+  handed every merged branch back to you. `git push origin --delete <branch>` and
+  `git push origin :<branch>` now run when your message asked to merge or release, and are still
+  refused under a plain "push", for `main`, `master`, `develop` and `release/*`, for a branch name
+  the guard cannot read, and beside a forced push.
+
+### Fixed
+
+- **"*release it", "-- release" and "(tag it" now count as asking for a release.** Leading punctuation
+  before a bare release word defeated the match, so the push and merge asked again.
 
 ## [0.12.0] - 2026-12-04
 
