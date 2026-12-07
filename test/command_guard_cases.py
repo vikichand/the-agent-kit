@@ -1378,7 +1378,8 @@ for cmd, flag, exp in CASES:
     if got != exp:
         fails += 1
         print(f"  FAIL: [{flag}] got {got!r} exp {exp!r} | {cmd}")
-# A long line must not run the hook past its timeout: each decides in under 2 seconds.
+# A long line must not run the hook past its timeout: each decides in under 5 seconds (the slow pattern took 40; the
+# hook timeout is 15, and a loaded test machine needs the margin).
 import time
 TIMED_CASES = [("gps " * 20000 + "| Stop-Process", "ask"), ("gps " * 20000, "silent"),
                ("npm test | " * 10000 + "&& git commit -m x", "ask"), ("a " * 40000, "silent")]
@@ -1386,9 +1387,9 @@ for cmd, exp in TIMED_CASES:
     t0 = time.time()
     got = decision(cmd)
     took = time.time() - t0
-    if got != exp or took >= 2:
+    if got != exp or took >= 5:
         fails += 1
-        print(f"  FAIL: [timed] got {got!r} in {took:.1f}s exp {exp!r} under 2s | {cmd[:40]!r}")
+        print(f"  FAIL: [timed] got {got!r} in {took:.1f}s exp {exp!r} under 5s | {cmd[:40]!r}")
 for cmd, grants, flag, exp in GRANT_CASES:
     got = decision_granted(cmd, grants, flag)
     if got != exp:

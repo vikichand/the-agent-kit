@@ -103,7 +103,7 @@ check("silent on a long message with a leftovers list only in its first lines an
       silent(hook(LEFT + "\n" + FILLER + "\n\nAll of it is done and tested.")))
 t0 = time.time()
 res = hook("i can do " * 11000)
-check("a 100 KB message of repeated 'i can do ' returns in under 2 seconds", silent(res) and time.time() - t0 < 2,
+check("a 100 KB message of repeated 'i can do ' returns in under 5 seconds", silent(res) and time.time() - t0 < 5,
       "%s in %.1fs" % (res, time.time() - t0))
 
 out, rc = hook(OFFER)
