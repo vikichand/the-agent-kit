@@ -13,6 +13,13 @@ See [`docs/branches-and-releases.md`](docs/branches-and-releases.md).
 
 ### Added
 
+- **A subagent no longer runs on the lead's model by accident (Claude Code).** The rule to name a model on
+  every dispatch was written down and still skipped most of the time. A new `PreToolUse` hook on the
+  `Agent` tool refuses a dispatch that names no model when it would fall through to the lead's model, and
+  tells the agent in one line to add a model and an effort. A fork, a definition that sets its own model
+  and `CLAUDE_CODE_SUBAGENT_MODEL` pass. Run `install.sh` to wire it in; turn it off with
+  `AGENT_KIT_NO_DISPATCH_CHECK=1`.
+
 - **A long session no longer dies because a plugin keeps repeating its shell set-up (Claude Code).**
   Some hooks append the same `export` lines to `CLAUDE_ENV_FILE` on every session start, and once
   that set-up outgrows what the shell accepts, every command fails, even `echo ok`. A new

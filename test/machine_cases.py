@@ -37,7 +37,7 @@ class Box:
         shutil.copytree(os.path.join(KIT, "codex"), os.path.join(self.share, "codex"),
                         ignore=shutil.ignore_patterns("performance"))
         shutil.copytree(os.path.join(KIT, "claude", "skills"), os.path.join(self.share, "skills"))
-        for h in ("command-guard.py", "kit-check.py", "compact-restore.py", "env-repair.py", "agent-kit-check.py", "agent-kit-progress.py", "progress.py"):
+        for h in ("command-guard.py", "kit-check.py", "compact-restore.py", "env-repair.py", "dispatch-check.py", "agent-kit-check.py", "agent-kit-progress.py", "progress.py"):
             shutil.copy(os.path.join(KIT, "hooks", h), os.path.join(self.share, "hooks", h))
         os.makedirs(os.path.join(self.share, "git-hooks"))
         self.gitcfg = os.path.join(self.root, "gitconfig")
@@ -135,6 +135,11 @@ check("install: the set-up repair hook runs on every Claude Code session start (
        if any("env-repair.py" in h["command"] for h in bl["hooks"])] == ["none"]
       and not any("env-repair.py" in x for ev in c["hooks"] for x in commands(c, ev))
       and "env-repair" not in json.dumps(b.json(".gemini", "config", "hooks.json")), b.out)
+check("install: the dispatch check runs before an Agent or Task call on Claude Code, never on Codex or Antigravity",
+      [bl.get("matcher") for bl in s["hooks"]["PreToolUse"]
+       if any("dispatch-check.py" in h["command"] for h in bl["hooks"])] == ["Agent|Task"]
+      and not any("dispatch-check.py" in x for ev in c["hooks"] for x in commands(c, ev))
+      and "dispatch-check" not in json.dumps(b.json(".gemini", "config", "hooks.json")), b.out)
 check("install: Codex hooks and config.toml keys are in place",
       any("command-guard.py" in x for x in commands(c, "PreToolUse"))
       and toml(b.p(".codex", "config.toml")).get("approval_policy") == "on-request", b.out)
@@ -265,6 +270,7 @@ check("uninstall removes the kit's rules, hooks and keys, and keeps the user's",
       not any(r in s.get("permissions", {}).get("deny", []) for r in t["permissions"]["deny"])
       and "Bash(user-deny *)" in s["permissions"]["deny"] and s.get("myOwnKey") is True
       and not any("kit-check.py" in x or "compact-restore.py" in x or "env-repair.py" in x for x in commands(s, "SessionStart"))
+      and not any("dispatch-check.py" in x for x in commands(s, "PreToolUse"))
       and not any("progress.py" in x for ev in s.get("hooks", {}) for x in commands(s, ev)), b.out)
 check("uninstall keeps a kit entry the user changed, and names it",
       any("command-guard.py" in x for x in commands(s, "PreToolUse")) and "command-guard.py" in b.out, b.out)

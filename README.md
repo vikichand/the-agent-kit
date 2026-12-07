@@ -115,7 +115,7 @@ see ([Limits](#limits)).
 
    | Tool | File | What is added |
    |---|---|---|
-   | Claude Code | `~/.claude/settings.json` | the command guard, the session-start check, the shell set-up repair, the progress-update hooks, and the ask and deny rules |
+   | Claude Code | `~/.claude/settings.json` | the command guard, the session-start check, the shell set-up repair, the subagent dispatch check, the progress-update hooks, and the ask and deny rules |
    | Codex | `~/.codex/hooks.json` | the command guard, the session-start check and the progress-update hooks |
    | Codex | `~/.codex/config.toml` | approval, sandbox and network settings |
    | Antigravity | `~/.gemini/config/hooks.json` | the session-start check (a `SessionStart` hook) and the progress-update hook (a `PreInvocation` hook), each run through a launcher beside it (your other hooks there are kept) |
