@@ -53,6 +53,8 @@ review found") always run from the markdown.
   prohibitions. A verdict banner up top; badges for severities; tables for anything enumerable.
 - Wide content (tables, code) scrolls inside its own container; the page never scrolls sideways.
 - Keep it legible in dark and light (design.md carries both palettes).
+- After rendering, count the tables, list items and cards in the page against the markdown, and open
+  the page: a renderer that drops a block does so without an error.
 - These constraints match Claude Code's Artifacts contract, so a report can also be published as an
   artifact when the human wants a shareable link, after inverting the theme cascade as design.md says.
 
