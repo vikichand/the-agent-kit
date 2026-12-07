@@ -13,6 +13,13 @@ See [`docs/branches-and-releases.md`](docs/branches-and-releases.md).
 
 ### Added
 
+- **A turn no longer ends on a list of work the agent could still do (Claude Code).** Ending with "What's
+  left" items it could do itself, or "Want me to continue?", was the most repeated complaint, and the rule
+  against it did not hold. A new `Stop` hook sends the agent back once when its last message lists leftovers
+  or offers to continue without saying they need you, telling it to do what a tool call can and to say what it
+  needs from you for the rest. It never fires twice in a turn, for a subagent, or while background work runs.
+  Run `install.sh` to wire it in; turn it off with `AGENT_KIT_NO_LEFTOVERS_CHECK=1`.
+
 - **A subagent no longer runs on the lead's model by accident (Claude Code).** The rule to name a model on
   every dispatch was written down and still skipped most of the time. A new `PreToolUse` hook on the
   `Agent` tool refuses a dispatch that names no model when it would fall through to the lead's model, and

@@ -115,6 +115,15 @@
             "timeout": 3600
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "__PY__ \"__AGENT_KIT__/hooks/turn-end.py\"",
+            "timeout": 10
+          }
+        ]
       }
     ]
   },

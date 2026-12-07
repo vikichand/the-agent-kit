@@ -42,6 +42,7 @@ if [ -n "$PY" ]; then
   $PY "$KIT/test/compact_restore_cases.py" || bad "compaction restore hook cases"
   $PY "$KIT/test/env_repair_cases.py" || bad "shell set-up repair hook cases"
   $PY "$KIT/test/dispatch_check_cases.py" || bad "subagent dispatch check hook cases"
+  $PY "$KIT/test/turn_end_cases.py" || bad "turn-end leftovers check cases"
 else
   bad "no working python found - command-guard NOT tested (install Python 3)"
 fi
@@ -1174,7 +1175,7 @@ for ev in d['hooks'].values():
 json.dump(d, open(p, 'w', encoding='utf-8'))
 PY
   su 1
-  [ "$(jq_ "$g/.claude/settings.json" "sum('$ng/.the-agent-kit/hooks/' in h['command'] for ev in d['hooks'].values() for b in ev for h in b['hooks'])")" = 9 ] \
+  [ "$(jq_ "$g/.claude/settings.json" "sum('$ng/.the-agent-kit/hooks/' in h['command'] for ev in d['hooks'].values() for b in ev for h in b['hooks'])")" = 10 ] \
     && pass "M4 a kit hook with a Git Bash path (/c/...) is rewritten to the native path" || bad "M4 a hook command uses a shell-only path: $(cat "$g/.claude/settings.json")"
   # The same hook spelled with backslashes (C:\x for C:/x) is the same hook: a working file is not
   # rewritten over spelling. Found on a real machine whose entries were merged by hand.
