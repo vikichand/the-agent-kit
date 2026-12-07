@@ -222,6 +222,16 @@ agent to add a model and an effort. A fork, any other named type and `CLAUDE_COD
 `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` for `Explore` and `Plan`) pass. Effort is advised, not required, since
 older Claude Code versions have no effort parameter. Silent on any error. Off with `AGENT_KIT_NO_DISPATCH_CHECK=1`.
 
+**Turn-end check**: `turn-end.py`, an ordinary Stop hook on Claude Code only. Ending a turn with a "What's
+left" list of work the agent could do itself, or with "Want me to continue?", was the most repeated complaint,
+and the written rule against it did not hold. When the last message lists leftovers under a label such as
+"What's left", "Remaining" or "Next steps", or ends by offering to continue, and nothing in it hands the work
+to the user ("needs your word", "blocked on", "cannot", a numbered question), it sends the agent back once
+with one line: do every item a tool call can do, and say what it needs from the user for the rest. Never twice
+in a turn (`stop_hook_active`), never for a subagent, headless run or worker session, never while background
+work runs, never on a progress update. English phrases only, kept narrow because each false alarm costs a turn.
+Silent on any error. Off with `AGENT_KIT_NO_LEFTOVERS_CHECK=1`.
+
 ## Wiring · installer · verification
 
 - **`claude/settings.json`**: kills the native attribution trailer (`attribution.commit/pr:""`) and denies
