@@ -51,6 +51,16 @@
             "onFailure": "block"
           }
         ]
+      },
+      {
+        "matcher": "Agent|Task",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "__PY__ \"__AGENT_KIT__/hooks/dispatch-check.py\"",
+            "timeout": 10
+          }
+        ]
       }
     ],
     "SessionStart": [

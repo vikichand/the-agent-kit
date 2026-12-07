@@ -213,6 +213,15 @@ file with a heredoc or a multi-line value is left whole. One line to the agent w
 naming at most three variables; silent otherwise. `install.sh check` warns about grown session folders.
 Off with `AGENT_KIT_NO_ENV_REPAIR=1`. See [When every command fails in a long session](README.md#when-every-command-fails-in-a-long-session-claude-code).
 
+**Subagent dispatch check**: `dispatch-check.py`, a PreToolUse hook with matcher `Agent|Task`, on Claude Code
+only. A subagent that names no model runs on the lead's model, and naming one was a written rule that did not
+hold. This refuses a dispatch with no `model` when Claude Code's model order would fall through to the lead:
+no type, `general-purpose`, `claude`, `Explore` or `Plan`, or a definition in `.claude/agents/<name>.md` (the
+project's, else `~/.claude/agents/`) with no `model` or `model: inherit`. The refusal is one line telling the
+agent to add a model and an effort. A fork, any other named type and `CLAUDE_CODE_SUBAGENT_MODEL` (with
+`CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` for `Explore` and `Plan`) pass. Effort is advised, not required, since
+older Claude Code versions have no effort parameter. Silent on any error. Off with `AGENT_KIT_NO_DISPATCH_CHECK=1`.
+
 ## Wiring · installer · verification
 
 - **`claude/settings.json`**: kills the native attribution trailer (`attribution.commit/pr:""`) and denies
