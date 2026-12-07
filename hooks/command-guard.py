@@ -590,7 +590,8 @@ def _asked_release(text):
                 or re.search(r"(?:^|[.!?,]\s+|\band\b|\bthen\b|\bplease\b|\bnow\b)\s*release\s+" + ver, s)
                 or re.search(r"\b(?:create|cut|do|prepare|publish)\s+(?:all\s+)?(?:the\s+|any\s+|a\s+)?(?:new\s+)?releases?\b" + noun, s)):
             return True
-        return any(bare.fullmatch(c.strip()) for c in re.split(r",|;|\band\b|\bthen\b", s) if c.strip())
+        # Leading punctuation ("*release it", "-- tag it") is markup or a typo, not part of the request.
+        return any(bare.fullmatch(re.sub(r"^\W+", "", c.strip())) for c in re.split(r",|;|\band\b|\bthen\b", s) if c.strip())
 
     return _scan(text, r"\b(?:cut|releas\w*|ship|tag|publish)\b", asks)
 
@@ -854,6 +855,31 @@ def kills_by_name(verb, rest):
     return False
 
 
+BRANCH_DELETE_HOLD = ("deleting a remote branch runs only in a turn where the user asked to merge or release. Leave "
+                      "the branch, finish the task, and name it in your report as ready to delete.")
+# The pre-push hook's protected branches, plus develop, the work branch this kit's release flow keeps.
+_PROTECTED = re.compile(r"(?:refs/heads/)?(?:main|master|develop|release/.*|head)", re.I)
+
+
+def deleted_branches(args):
+    """The branches a plain `git push <remote> --delete b ...` or `git push <remote> :b ...` removes, when
+    none is protected and each is a plain name. None when the push does anything else (force, mirror,
+    prune, an update beside the delete) or names a branch the guard cannot read ($B) or must keep."""
+    flags = [a for a in args if a.startswith("-")]
+    ops = [a for a in args if not a.startswith("-")]
+    if len(ops) < 2 or any(f not in ("--delete", "-d", "-q", "--quiet", "-v", "--verbose") for f in flags):
+        return None
+    if "--delete" in flags or "-d" in flags:
+        refs = ops[1:]
+    elif all(r.startswith(":") for r in ops[1:]):
+        refs = [r[1:] for r in ops[1:]]
+    else:
+        return None
+    ok = all(re.fullmatch(r"[A-Za-z0-9._][A-Za-z0-9._/-]*", r) and not _PROTECTED.fullmatch(r)
+             and (not r.startswith("refs/") or r.startswith("refs/heads/")) for r in refs)
+    return refs if ok else None
+
+
 def _git_sub(rest):
     """(subcommand, its arguments) after git's global options."""
     j = 0
@@ -880,6 +906,10 @@ def classify(tokens, decision, grants=frozenset()):
     if verb == "git":
         sub, args = _git_sub(rest)
         if sub == "push":
+            if deleted_branches(args):
+                if "merge" not in grants:
+                    return "deny", BRANCH_DELETE_HOLD
+                return ("allow", GRANT_OK % "deleting the merged branch") if decision == "ask" else None
             if is_force_push(args):
                 return "deny", FORCE_DENY
             if is_no_verify(flags_only(args, PUSH_VALUE_FLAGS)):

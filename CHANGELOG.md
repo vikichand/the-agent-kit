@@ -31,6 +31,16 @@ See [`docs/branches-and-releases.md`](docs/branches-and-releases.md).
   the same line, and tells the agent to run the gate on its own or add `set -o pipefail`. A gate with
   no pipe, a pipe that is no gate, and a line with `set -o pipefail` or a `${PIPESTATUS[0]}` test run
   as before.
+- **"merge" and "release" now cover deleting the merged branch on the remote.** Before, the agent
+  handed every merged branch back to you. `git push origin --delete <branch>` and
+  `git push origin :<branch>` now run when your message asked to merge or release, and are still
+  refused under a plain "push", for `main`, `master`, `develop` and `release/*`, for a branch name
+  the guard cannot read, and beside a forced push.
+
+### Fixed
+
+- **"*release it", "-- release" and "(tag it" now count as asking for a release.** Leading punctuation
+  before a bare release word defeated the match, so the push and merge asked again.
 
 ## [0.12.0] - 2026-12-04
 

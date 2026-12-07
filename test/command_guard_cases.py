@@ -708,6 +708,27 @@ GRANT_CASES = [
     ("git push origin main",         {"push"},                 "ask",  "allow"),
     ("npm test | tail -5 && git push", {"push"},               "ask",  "ask"),    # a piped gate before it
     ("npm test && git push",         {"push"},                 "ask",  "allow"),
+    # Deleting a merged branch on the remote is the end of a merge: the merge or release grant covers it.
+    # A push grant does not, a protected branch never, and a forced push stays refused.
+    ("git push origin --delete feature-x", {"push", "pr", "merge"}, "ask", "allow"),
+    ("git push origin -d feature-x feature-y", {"push", "pr", "merge"}, "ask", "allow"),
+    ("git push origin :feature-x",   {"push", "pr", "merge"},  "ask",  "allow"),
+    ("git push origin --delete feature-x", {"push"},           "ask",  "deny"),
+    ("git push origin :feature-x",   {"push", "pr"},           "ask",  "deny"),
+    ("git push origin --delete feature-x", set(),              "ask",  "deny"),
+    ("git push origin --delete main", {"push", "pr", "merge"}, "ask",  "deny"),
+    ("git push origin :develop",     {"push", "pr", "merge"},  "ask",  "deny"),
+    ("git push origin --delete master", {"push", "pr", "merge"}, "ask", "deny"),
+    ("git push origin --delete release/1.2", {"push", "pr", "merge"}, "ask", "deny"),
+    ("git push origin --delete refs/heads/main", {"push", "pr", "merge"}, "ask", "deny"),
+    ("git push origin --delete feature-x main", {"push", "pr", "merge"}, "ask", "deny"),
+    ("git push origin --delete \"$BRANCH\"", {"push", "pr", "merge"}, "ask", "deny"),   # unseen: could be main
+    ("git push origin --delete refs/tags/v1.0", {"push", "pr", "merge"}, "ask", "deny"),
+    ("git push --delete feature-x",  {"push", "pr", "merge"},  "ask",  "deny"),   # no remote named
+    ("git push --force origin feature-x", {"push", "pr", "merge"}, "ask", "deny"),
+    ("git push origin --delete feature-x --force", {"push", "pr", "merge"}, "ask", "deny"),
+    ("git push origin +feature-x",   {"push", "pr", "merge"},  "ask",  "deny"),
+    ("git push --prune origin",      {"push", "pr", "merge"},  "ask",  "deny"),
     ("gh pr create -t x -b y",       {"pr"},                   "ask",  "allow"),
     ("gh --repo o/r pr create",      {"pr"},                   "ask",  "allow"),
     ("az repos pr create --title x", {"pr"},                   "ask",  "allow"),
@@ -976,6 +997,11 @@ DETECTOR_CASES = [
     ('<pasted_content id="55ea">\n</pasted_content id="zz">\nplease push it', set()),   # the close tag needs the same id
     ('the log says "git push" was rejected, look into it', set()),
     ('"push develop and open the release pull request',  {"push", "pr"}),
+    # leading punctuation before a bare ship word is still the request (it defeated "release" and "tag")
+    ("*release it",                                      {"push", "pr", "merge"}),
+    ("-- release",                                       {"push", "pr", "merge"}),
+    ("(tag it",                                          {"push", "pr", "merge"}),
+    ("...ship it",                                       {"push", "pr", "merge"}),
     ('"push develop\nremote: rejected',                   set()),            # a pasted log cut short
     ("open a draft pull request",                        {"push", "pr"}),
     ("open the release notes",                           set()),
@@ -1469,6 +1495,9 @@ FLOW_CASES = [
     ("a forced push stays refused when asked for", ["push it"], dict(cmd="git push --force"), "deny"),
     ("--no-verify stays refused when asked for", ["push it"], dict(cmd="git push --no-verify"), "deny"),
     ("deleting a remote branch stays refused", ["push it"], dict(cmd="git push origin --delete old"), "deny"),
+    ("merge it covers deleting the merged branch", ["merge it"], dict(cmd="git push origin --delete old"), "allow"),
+    ("release it covers it too", ["release it"], dict(cmd="git push origin :old"), "allow"),
+    ("merge it never covers deleting develop", ["merge it"], dict(cmd="git push origin --delete develop"), "deny"),
     ("naming the session transcript asks", ["push it"], dict(cmd='echo x >> "C:/Users/u/.claude/projects/p/abc.jsonl"'), "ask"),
 ]
 for label, prompts, kw, exp in FLOW_CASES:
@@ -1485,6 +1514,20 @@ for _t in _T_MENTIONS:
                 print(f"  FAIL: [flow yes to a mention] got {got!r} exp 'ask' | {_cmd} | {fh.read().splitlines()[3][-90:]}")
 for _f in [_T_PUSH, _T_PR, _T_MERGE, _T_NONE, _T_NOT, _T_OLD, _T_CHAIN, _T_REL] + _T_MENTIONS:
     os.remove(_f)
+# The guard's own messages never ask the user to type a phrase or a command (an old one said "send exactly
+# this"): the user approves the card, or asks in their own words.
+_UNATTENDED = {"CLAUDE_CODE_SESSION_ATTENDED": "0"}
+MESSAGE_CASES = [(c, f, e) for c in ("git push", "gh pr create --fill", "gh pr merge 5", "git push --force",
+                                     "git push origin --delete old", "rm -rf /var/x", "taskkill /IM node.exe",
+                                     "npm test | tail && git commit -m x", "AGENT_KIT_RELEASE=1 git push")
+                 for f, e in (("ask", None), ("deny", None), ("ask", _UNATTENDED))]
+for _cmd, _flag, _e in MESSAGE_CASES:
+    _r = subprocess.run([sys.executable, G, "--decision", _flag], input=json.dumps({"tool_input": {"command": _cmd}}),
+                        capture_output=True, text=True, env=_env(_e))
+    _why = json.loads(_r.stdout)["hookSpecificOutput"]["permissionDecisionReason"].lower() if _r.stdout.strip() else ""
+    if not _why or any(p in _why for p in ("exactly", "send this", "type this", "type the command", "paste this")):
+        fails += 1
+        print(f"  FAIL: [message] no reason, or it asks the user to type a phrase | {_cmd} | {_why!r}")
 # A session another agent started carries that agent's marker, and its prompt is the agent's brief, not
 # the user's words: it grants nothing, so a lead without a push grant cannot hand one to a worker. Seen
 # live: `claude -p` hooks get CLAUDE_CODE_SESSION_ATTENDED=0 and CLAUDE_CODE_ENTRYPOINT=sdk-cli (Claude
@@ -1595,6 +1638,10 @@ CODEX_CASES = [
     ("a pull request through gh api not asked for", dict(prompt=_PUSH, sid="cx-zc",
                                                          cmd="gh api repos/o/r/pulls -f title=x -f head=b -f base=main"), "deny"),
     ("a delete beside the push", dict(prompt=_PUSH, cmd="git push && rm -rf /x", sid="cx-p"), "deny"),
+    ("deleting the merged branch when asked to merge", dict(prompt="Merge it.", cmd="git push origin --delete old",
+                                                            sid="cx-zd"), "silent"),
+    ("deleting a branch with only a push asked for", dict(prompt=_PUSH, cmd="git push origin --delete old",
+                                                          sid="cx-ze"), "deny"),
     ("writing the record", dict(prompt=_PUSH, sid="cx-q",
                                 cmd="echo x > ~/.the-agent-kit/grants/agent-kit-grant-cx-q.json"), "deny"),
     ("copying into the record's folder", dict(prompt=_PUSH, sid="cx-u",
@@ -1626,6 +1673,6 @@ if os.path.exists(_grant_file("cx-sess")):
     print("  FAIL: [codex] the grant was written to the temp folder, which Codex's sandbox can write")
 import shutil
 shutil.rmtree(_CX_HOME, ignore_errors=True)
-total = len(CASES) + 9 + len(FLOW_CASES) + 2 * len(_T_MENTIONS) + len(CODEX_CASES) + len(WORKER_CASES) + len(GRANT_CASES) + len(DETECTOR_CASES) + len(ANTIGRAVITY_CASES) + len(RAW_CASES)
+total = len(CASES) + 9 + len(MESSAGE_CASES) + len(FLOW_CASES) + 2 * len(_T_MENTIONS) + len(CODEX_CASES) + len(WORKER_CASES) + len(GRANT_CASES) + len(DETECTOR_CASES) + len(ANTIGRAVITY_CASES) + len(RAW_CASES)
 print(f"  command-guard: {total - fails}/{total} passed")
 sys.exit(1 if fails else 0)

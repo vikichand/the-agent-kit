@@ -960,7 +960,10 @@ These config choices are deliberate, because the obvious "more locked down" sett
   - A turn Claude Code starts itself (a finished background task, a subagent handing back) neither
     grants nor replaces your grant; two hours after you asked, such a turn ends it.
   - A subagent never uses its lead's grant.
-  - A grant never covers force-push, `--no-verify` or deleting a remote branch or tag.
+  - A grant never covers force-push, `--no-verify` or deleting a remote tag. Deleting a remote branch
+    (`git push origin --delete <branch>` or `git push origin :<branch>`) runs only under "merge" or
+    "release", the end of a merge, and never for `main`, `master`, `develop`, `release/*` or a name the
+    guard cannot read.
   - **Standing grant, off by default (Claude Code only):** set `AGENT_KIT_SHIP=auto` in the shell you
     start Claude Code from, and a push, pull request or merge runs without your word or the card. It
     is an environment variable because a file in the repository is one the agent could write. It does
