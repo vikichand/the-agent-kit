@@ -590,8 +590,9 @@ def _asked_release(text):
                 or re.search(r"(?:^|[.!?,]\s+|\band\b|\bthen\b|\bplease\b|\bnow\b)\s*release\s+" + ver, s)
                 or re.search(r"\b(?:create|cut|do|prepare|publish)\s+(?:all\s+)?(?:the\s+|any\s+|a\s+)?(?:new\s+)?releases?\b" + noun, s)):
             return True
-        # Leading punctuation ("*release it", "-- tag it") is markup or a typo, not part of the request.
-        return any(bare.fullmatch(re.sub(r"^\W+", "", c.strip())) for c in re.split(r",|;|\band\b|\bthen\b", s) if c.strip())
+        # Leading punctuation ("*release it", "-- tag it") is markup or a typo, not part of the request. A
+        # checklist box, heading, quote or table cell ("- [ ] ship it") is pasted text, so [ # > | stay.
+        return any(bare.fullmatch(re.sub(r"^[\s*_~.(\"'-]+", "", c.strip())) for c in re.split(r",|;|\band\b|\bthen\b", s) if c.strip())
 
     return _scan(text, r"\b(?:cut|releas\w*|ship|tag|publish)\b", asks)
 
@@ -832,8 +833,19 @@ def pull_request(verb, rest):
 KILL_HOLD = ("this stops every process with that name, including ones this session did not start (the user's own "
              "apps, other sessions' servers). Stop the process id you started instead: taskkill /PID, "
              "Stop-Process -Id or kill with the id.")
-# Get-Process by name piped into Stop-Process: split_ops cuts the pipe, so it is read on the whole line.
-_KILL_PIPE = re.compile(r"\b(?:get-process|gps)\b(?![^|;&\n]*\s-id\b)[^|;&\n]*\|\s*(?:stop-process|spps|kill)\b", re.I)
+# Get-Process by name piped into Stop-Process: split_ops cuts the pipe, so it is read on the whole line. The
+# segment before the pipe is matched from its start and searched afterwards, so a long line stays linear
+# (a lookahead from every Get-Process took 40 seconds on 80 KB).
+_KILL_PIPE = re.compile(r"(?:^|(?<=[|;&\n]))([^|;&\n]*)(?=\|\s*(?:stop-process|spps|kill)\b)", re.I)
+_GPS = re.compile(r"\b(?:get-process|gps)\b", re.I)
+
+
+def kill_pipe(cmd):
+    for m in _KILL_PIPE.finditer(cmd):
+        hits = list(_GPS.finditer(m.group(1)))
+        if hits and not re.search(r"\s-id\b", m.group(1)[hits[-1].end():], re.I):
+            return True
+    return False
 
 
 def kills_by_name(verb, rest):
@@ -875,8 +887,14 @@ def deleted_branches(args):
         refs = [r[1:] for r in ops[1:]]
     else:
         return None
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", ops[0]):   # a configured remote, not a URL or a path
+        return None
+    # git resolves heads/main to refs/heads/main, and a name no branch has to a tag (v1.2.0), so only a plain
+    # branch name or refs/heads/<name> counts.
+    names = [r[len("refs/heads/"):] if r.startswith("refs/heads/") else r for r in refs]
     ok = all(re.fullmatch(r"[A-Za-z0-9._][A-Za-z0-9._/-]*", r) and not _PROTECTED.fullmatch(r)
-             and (not r.startswith("refs/") or r.startswith("refs/heads/")) for r in refs)
+             and not r.startswith(("heads/", "tags/", "remotes/", "refs/"))
+             and not re.fullmatch(r"v?\d+(\.\d+)+.*", r, re.I) for r in names)
     return refs if ok else None
 
 
@@ -1491,7 +1509,7 @@ def main():
             if not dest or not contained(dest[0].rstrip("/\\") + "/x"):   # the folder itself, or inside
                 RELATIVE_OK = False
     rank = {"allow": 0, "ask": 1, "deny": 2}
-    best = (args.decision, KILL_HOLD) if _KILL_PIPE.search(cmd) else None
+    best = (args.decision, KILL_HOLD) if kill_pipe(cmd) else None
     if not POWERSHELL and piped_gate_then_ship(cmd):
         best = (args.decision, PIPE_GATE_HOLD)
     for part in split_ops(cmd):

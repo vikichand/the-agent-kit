@@ -54,8 +54,9 @@ See [`docs/branches-and-releases.md`](docs/branches-and-releases.md).
 - **"merge" and "release" now cover deleting the merged branch on the remote.** Before, the agent
   handed every merged branch back to you. `git push origin --delete <branch>` and
   `git push origin :<branch>` now run when your message asked to merge or release, and are still
-  refused under a plain "push", for `main`, `master`, `develop` and `release/*`, for a branch name
-  the guard cannot read, and beside a forced push.
+  refused under a plain "push", for `main`, `master`, `develop` and `release/*` however spelled
+  (`heads/main`), for a name shaped like a version tag (`v1.2.0`) or under `tags/`, for a remote
+  given as a URL or path, for a branch name the guard cannot read, and beside a forced push.
 
 ### Fixed
 

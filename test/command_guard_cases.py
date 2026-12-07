@@ -727,6 +727,27 @@ GRANT_CASES = [
     ("git push --delete feature-x",  {"push", "pr", "merge"},  "ask",  "deny"),   # no remote named
     ("git push --force origin feature-x", {"push", "pr", "merge"}, "ask", "deny"),
     ("git push origin --delete feature-x --force", {"push", "pr", "merge"}, "ask", "deny"),
+    # git resolves heads/main to refs/heads/main, and a name no branch has to a tag of that name
+    ("git push origin --delete heads/main", {"push", "pr", "merge"}, "ask", "deny"),
+    ("git push origin :heads/main",  {"push", "pr", "merge"},  "ask",  "deny"),
+    ("git push origin --delete heads/develop", {"push", "pr", "merge"}, "ask", "deny"),
+    ("git push origin --delete heads/release/1.0", {"push", "pr", "merge"}, "ask", "deny"),
+    ("git push origin --delete refs/heads/heads/main", {"push", "pr", "merge"}, "ask", "deny"),
+    ("git push origin --delete tags/v1.0.0", {"push", "pr", "merge"}, "ask", "deny"),
+    ("git push origin --delete remotes/origin/main", {"push", "pr", "merge"}, "ask", "deny"),
+    ("git push origin --delete feature/x", {"push", "pr", "merge"}, "ask", "allow"),
+    ("git push origin --delete refs/heads/feature/x", {"push", "pr", "merge"}, "ask", "allow"),
+    ("git push origin --delete v1.2.0", {"push", "pr", "merge"}, "ask", "deny"),
+    ("git push origin :v0.13.0",     {"push", "pr", "merge"},  "ask",  "deny"),
+    ("git push origin --delete 1.4.2", {"push", "pr", "merge"}, "ask", "deny"),
+    ("git push origin --delete V2.0", {"push", "pr", "merge"}, "ask",  "deny"),
+    ("git push origin --delete fix/v2-parser", {"push", "pr", "merge"}, "ask", "allow"),
+    ("git push origin --delete version-bump", {"push", "pr", "merge"}, "ask", "allow"),
+    # the remote is a configured name, never a URL or a path
+    ("git push https://host/repo --delete b", {"push", "pr", "merge"}, "ask", "deny"),
+    ("git push git@host:repo --delete b", {"push", "pr", "merge"}, "ask", "deny"),
+    ("git push ../path --delete b",  {"push", "pr", "merge"},  "ask",  "deny"),
+    ("git push upstream --delete b", {"push", "pr", "merge"},  "ask",  "allow"),
     ("git push origin +feature-x",   {"push", "pr", "merge"},  "ask",  "deny"),
     ("git push --prune origin",      {"push", "pr", "merge"},  "ask",  "deny"),
     ("gh pr create -t x -b y",       {"pr"},                   "ask",  "allow"),
@@ -1002,6 +1023,12 @@ DETECTOR_CASES = [
     ("-- release",                                       {"push", "pr", "merge"}),
     ("(tag it",                                          {"push", "pr", "merge"}),
     ("...ship it",                                       {"push", "pr", "merge"}),
+    # pasted checklist, heading, quote and table markup is not a request
+    ("- [ ] ship it",                                    set()),
+    ("[ ] release it",                                   set()),
+    ("# release it",                                     set()),
+    ("> release it",                                     set()),
+    ("| release it |",                                   set()),
     ('"push develop\nremote: rejected',                   set()),            # a pasted log cut short
     ("open a draft pull request",                        {"push", "pr"}),
     ("open the release notes",                           set()),
@@ -1351,6 +1378,17 @@ for cmd, flag, exp in CASES:
     if got != exp:
         fails += 1
         print(f"  FAIL: [{flag}] got {got!r} exp {exp!r} | {cmd}")
+# A long line must not run the hook past its timeout: each decides in under 2 seconds.
+import time
+TIMED_CASES = [("gps " * 20000 + "| Stop-Process", "ask"), ("gps " * 20000, "silent"),
+               ("npm test | " * 10000 + "&& git commit -m x", "ask"), ("a " * 40000, "silent")]
+for cmd, exp in TIMED_CASES:
+    t0 = time.time()
+    got = decision(cmd)
+    took = time.time() - t0
+    if got != exp or took >= 2:
+        fails += 1
+        print(f"  FAIL: [timed] got {got!r} in {took:.1f}s exp {exp!r} under 2s | {cmd[:40]!r}")
 for cmd, grants, flag, exp in GRANT_CASES:
     got = decision_granted(cmd, grants, flag)
     if got != exp:
@@ -1673,6 +1711,6 @@ if os.path.exists(_grant_file("cx-sess")):
     print("  FAIL: [codex] the grant was written to the temp folder, which Codex's sandbox can write")
 import shutil
 shutil.rmtree(_CX_HOME, ignore_errors=True)
-total = len(CASES) + 9 + len(MESSAGE_CASES) + len(FLOW_CASES) + 2 * len(_T_MENTIONS) + len(CODEX_CASES) + len(WORKER_CASES) + len(GRANT_CASES) + len(DETECTOR_CASES) + len(ANTIGRAVITY_CASES) + len(RAW_CASES)
+total = len(CASES) + len(TIMED_CASES) + 9 +len(MESSAGE_CASES) + len(FLOW_CASES) + 2 * len(_T_MENTIONS) + len(CODEX_CASES) + len(WORKER_CASES) + len(GRANT_CASES) + len(DETECTOR_CASES) + len(ANTIGRAVITY_CASES) + len(RAW_CASES)
 print(f"  command-guard: {total - fails}/{total} passed")
 sys.exit(1 if fails else 0)

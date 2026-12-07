@@ -965,7 +965,8 @@ These config choices are deliberate, because the obvious "more locked down" sett
   - A subagent never uses its lead's grant.
   - A grant never covers force-push, `--no-verify` or deleting a remote tag. Deleting a remote branch
     (`git push origin --delete <branch>` or `git push origin :<branch>`) runs only under "merge" or
-    "release", the end of a merge, and never for `main`, `master`, `develop`, `release/*` or a name the
+    "release", the end of a merge, and never for `main`, `master`, `develop`, `release/*` (spelled
+    `heads/main` too), a name shaped like a version tag, a remote given as a URL or path, or a name the
     guard cannot read.
   - **Standing grant, off by default (Claude Code only):** set `AGENT_KIT_SHIP=auto` in the shell you
     start Claude Code from, and a push, pull request or merge runs without your word or the card. It
