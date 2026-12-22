@@ -11,6 +11,63 @@ See [`docs/branches-and-releases.md`](docs/branches-and-releases.md).
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-23
+
+### Added
+
+- **A commit that adds unresolved merge conflict markers is blocked.** A review of real projects found
+  files committed with `<<<<<<<` and `>>>>>>>` lines still in them. The git `pre-commit` hook now refuses a
+  commit when one file's added lines hold both, and names the file. A lone `=======` never counts, markers
+  inside a code fence in a doc pass, an old file you did not touch never blocks, and a test fixture that
+  holds markers on purpose says `conflict-marker-exempt: <reason>`.
+
+- **A turn no longer ends on a list of work the agent could still do (Claude Code).** Ending with "What's
+  left" items it could do itself, or "Want me to continue?", was the most repeated complaint, and the rule
+  against it did not hold. A new `Stop` hook sends the agent back once when its last message lists leftovers
+  or offers to continue without saying they need you, telling it to do what a tool call can and to say what it
+  needs from you for the rest. It never fires twice in a turn, for a subagent, or while background work runs.
+  Run `install.sh` to wire it in; turn it off with `AGENT_KIT_NO_LEFTOVERS_CHECK=1`.
+
+- **A subagent no longer runs on the lead's model by accident (Claude Code).** The rule to name a model on
+  every dispatch was written down and still skipped most of the time. A new `PreToolUse` hook on the
+  `Agent` tool refuses a dispatch that names no model when it would fall through to the lead's model, and
+  tells the agent in one line to add a model and an effort. A fork, a definition that sets its own model
+  and `CLAUDE_CODE_SUBAGENT_MODEL` pass. Run `install.sh` to wire it in; turn it off with
+  `AGENT_KIT_NO_DISPATCH_CHECK=1`.
+
+- **A long session no longer dies because a plugin keeps repeating its shell set-up (Claude Code).**
+  Some hooks append the same `export` lines to `CLAUDE_ENV_FILE` on every session start, and once
+  that set-up outgrows what the shell accepts, every command fails, even `echo ok`. A new
+  `SessionStart` hook removes the repeated lines on every start, resume, `/clear` and compaction,
+  keeping the last copy of each so no value changes, and tells the agent which variables were
+  repeating. `install.sh check` warns about sessions whose set-up has grown. For a session that is
+  already stuck, reopen it with `claude --resume`. Run `install.sh` to wire it in; turn it off with
+  `AGENT_KIT_NO_ENV_REPAIR=1`.
+- **An agent no longer stops your own apps or another session's server by name.** The command guard
+  now asks before a kill by name or pattern (`taskkill /IM`, `Stop-Process -Name`,
+  `Get-Process <name> | Stop-Process`, `pkill`, `killall`, `wmic process where name=... delete`), and
+  tells the agent to stop the process id it started instead. A kill by process id runs as before.
+- **A failed test run no longer gets committed through a pipe.** In `npm test | tail -5 && git commit`
+  the pipe returns the exit code of `tail`, so the commit ran even when the tests failed. The command
+  guard now asks before a commit or push that follows a piped gate (tests, lint, typecheck, build) on
+  the same line, and tells the agent to run the gate on its own or add `set -o pipefail`. A gate with
+  no pipe, a pipe that is no gate, and a line with `set -o pipefail` or a `${PIPESTATUS[0]}` test run
+  as before.
+- **"merge" and "release" now cover deleting the merged branch on the remote.** Before, the agent
+  handed every merged branch back to you. `git push origin --delete <branch>` and
+  `git push origin :<branch>` now run when your message asked to merge or release, and are still
+  refused under a plain "push", for `main`, `master`, `develop` and `release/*` however spelled
+  (`heads/main`), for a name shaped like a version tag (`v1.2.0`) or under `tags/`, for a remote
+  given as a URL or path, for a branch name the guard cannot read, and beside a forced push.
+- **The report skill now checks the render against its source.** A renderer dropped 11 of 27 items from
+  one report without an error. The `generating-reports` skill now says to count the tables, list items
+  and cards in the page against the markdown, and to open the page.
+
+### Fixed
+
+- **"*release it", "-- release" and "(tag it" now count as asking for a release.** Leading punctuation
+  before a bare release word defeated the match, so the push and merge asked again.
+
 ## [0.12.0] - 2026-12-04
 
 ### Added
@@ -850,7 +907,8 @@ agents. A fresh install gives you everything below.
   with no case worse, but did not make small tasks faster. Codex results are partial.
 - Pinning CI actions did not happen reliably from wording alone, so the pre-commit hook enforces it.
 
-[Unreleased]: https://github.com/vikichand/the-agent-kit/compare/v0.12.0...develop
+[Unreleased]: https://github.com/vikichand/the-agent-kit/compare/v0.13.0...develop
+[0.13.0]: https://github.com/vikichand/the-agent-kit/releases/tag/v0.13.0
 [0.12.0]: https://github.com/vikichand/the-agent-kit/releases/tag/v0.12.0
 [0.11.0]: https://github.com/vikichand/the-agent-kit/releases/tag/v0.11.0
 [0.10.1]: https://github.com/vikichand/the-agent-kit/releases/tag/v0.10.1

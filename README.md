@@ -115,7 +115,7 @@ see ([Limits](#limits)).
 
    | Tool | File | What is added |
    |---|---|---|
-   | Claude Code | `~/.claude/settings.json` | the command guard, the session-start check, the progress-update hooks, and the ask and deny rules |
+   | Claude Code | `~/.claude/settings.json` | the command guard, the session-start check, the shell set-up repair, the subagent dispatch check, the turn-end check, the progress-update hooks, and the ask and deny rules |
    | Codex | `~/.codex/hooks.json` | the command guard, the session-start check and the progress-update hooks |
    | Codex | `~/.codex/config.toml` | approval, sandbox and network settings |
    | Antigravity | `~/.gemini/config/hooks.json` | the session-start check (a `SessionStart` hook) and the progress-update hook (a `PreInvocation` hook), each run through a launcher beside it (your other hooks there are kept) |
@@ -461,6 +461,31 @@ prints the messages you typed, word for word and oldest first, so they are back 
   follows.
 - **Turn it off:** set `AGENT_KIT_NO_RESTORE=1`.
 
+### When every command fails in a long session (Claude Code)
+
+**Symptom.** Every shell command fails, even `echo ok`, usually after several compactions in a long
+session. The error mentions the set-up that Claude Code runs before each command.
+
+**Cause.** A hook may write `export` lines to the file named by `CLAUDE_ENV_FILE`, and Claude Code runs
+those lines before every shell command. Some plugins' hooks run on every session start, resume,
+`/clear` and compaction, and append the same lines each time. The text grows until the shell refuses
+it (Git Bash on Windows stops near 8,186 characters), and from then on nothing runs. The agent cannot
+fix it from inside: its shell is what broke.
+
+**The repair.** A `SessionStart` hook with no matcher (`hooks/env-repair.py`) runs on every start,
+resume, `/clear`, compaction and fork. In this session's set-up files it removes an `export` line that
+repeats a later identical line in the same file, keeping the last copy, so every variable ends with the
+value it had. Anything else is left as it is, and so is a whole file that holds a heredoc or a value
+spread over several lines. When it removes something it tells the agent in one line which variables
+were repeating. `install.sh check` warns when sessions on this machine have grown set-up files.
+
+**A session that is already stuck.** Run `/compact`. If commands still fail, quit and reopen the same
+session with `claude --resume` (or `claude --continue`): the conversation is kept, and the repair runs
+before the first command. Whether `/compact` alone un-sticks a session that is already stuck is not
+verified.
+
+- **Turn it off:** set `AGENT_KIT_NO_ENV_REPAIR=1`.
+
 ### Also worth having
 
 [**the-ultimate-gitignore-ai**](https://github.com/vikichand/the-ultimate-gitignore-ai) as the
@@ -687,7 +712,7 @@ decision record in [`docs/senior-engineer.md`](docs/senior-engineer.md) before u
 | **push / open or merge a PR** | runs **only when your message that turn asked for it** ("push it", "merge it to main", "cut 0.6.3"); otherwise the tool hook **refuses** and the agent reports it ready to push. Force and `--no-verify` **denied**, grant or not | the same, when the kit's prompt hook is trusted in `/hooks`: asked for that turn, Codex's own approval decides; otherwise the tool hook **denies** |
 | **force / delete to `main`** | git `pre-push` blocks it | git `pre-push` (same file) |
 | **secrets in a commit** | git `pre-commit` blocks staged secrets | same file |
-| **destructive cmds** (`rm -rf` or `Remove-Item -Recurse` outside the project and temp folder, `dd`, `mkfs`, `curl\|sh`) | tool hook **asks** | tool hook **denies** |
+| **destructive cmds** (`rm -rf` or `Remove-Item -Recurse` outside the project and temp folder, `dd`, `mkfs`, `curl\|sh`, a process kill by name) | tool hook **asks** | tool hook **denies** |
 | **local git cleanup, adding a dependency, secret reads** (`reset --hard`, `clean -f`, `branch -D`, `npm i <name>`, `cat .env`) | runs: the agent judges these itself, and the rules tell it to check the package name and never print a secret | runs |
 | **AI authorship** | `commit-msg` strips trailers + `attribution:""` | `commit-msg` (same file) |
 | **self-protection** | `deny` writes to `.git/hooks`, `.git/config`, settings and the kit's folder, and setting `core.hooksPath` | `config.toml` (sandbox) |
@@ -839,7 +864,13 @@ placeholder, a PowerShell provider path, a `cd`, `env -C` or `--chdir` elsewhere
 does any target under `.git`, `.claude`, `.codex`, `.agents`, `.ssh` or a `.env` file. The check reads
 the command's text, so a symlink or junction inside the project that points outside it is not caught,
 and neither is `rm` run through `find -exec` or `wsl`. A pipe into a shell asks only when a download
-(`curl`, `wget`, `iwr`, `irm`, `DownloadString`) feeds it.
+(`curl`, `wget`, `iwr`, `irm`, `DownloadString`) feeds it. A process kill by name or pattern asks
+(`taskkill /IM`, `Stop-Process -Name`, `Get-Process <name> | Stop-Process`, `pkill`, `killall`,
+`wmic process where name=... delete`), because it also stops the user's own apps and other sessions'
+servers; a kill by process id (`taskkill /PID`, `Stop-Process -Id`, `kill 123`) runs. A `git commit` or
+`git push` that follows a piped gate on the same line (`npm test | tail -5 && git commit ...`) asks,
+because a pipe returns the exit code of its last command and the commit would run after a failed gate;
+the gate on its own, `set -o pipefail` first, or a `${PIPESTATUS[0]}` test runs.
 On Claude Code the same file also runs as a **`UserPromptSubmit`** hook (`--event userprompt`), where it
 reads your message and records which git-writes you authorized for that turn: the grant described below.
 A chained command takes the most restrictive verdict across its segments (deny > ask > allow), so a
@@ -860,7 +891,10 @@ floating tag or branch** (`@v4`, `@main`) in a workflow file: a tag can be moved
 you reviewed it, a full commit SHA cannot. Only lines you add are checked, so an old unpinned step never
 blocks an unrelated commit; local actions and digest-pinned images pass, and a line that genuinely
 cannot be pinned says why with `# pin-exempt: <reason>`. It also **blocks an added `continue-on-error: true`** in a workflow file, which lets a failing step pass the build; `# gate-exempt: <reason>` on the same line allows it. The eval showed the rule does not fire from
-wording alone, which is why it is enforced here rather than asked for.
+wording alone, which is why it is enforced here rather than asked for. It also **blocks unresolved merge
+conflict markers**: a file whose added lines hold both a `<<<<<<<` and a `>>>>>>>` line. A lone `=======`
+never counts, markers inside a code fence in a Markdown, RST, AsciiDoc or text file pass, and a test fixture
+that holds them on purpose says `conflict-marker-exempt: <reason>` anywhere in the file.
 
 **MCP orphans** (`hooks/mcp-wrap.py`, `hooks/mcp-orphans.py`): a launch wrapper and a reaper for MCP servers left running when the agent is killed. Details, adoption commands and measurements: [`docs/mcp-orphans.md`](docs/mcp-orphans.md).
 
@@ -904,7 +938,8 @@ These config choices are deliberate, because the obvious "more locked down" sett
 - **The agent asks only where a human must decide.** It is meant to work like a senior engineer: judge
   what is safe, do it, and report. In about 3,570 sessions the owner approved 1,448 of 1,452 guard prompts,
   so 0.6.3 cut them down. What still asks: deleting outside the project or the temp folder, `dd`/`mkfs`,
-  piping a download into a shell, the guard's own overrides (`AGENT_KIT_APPLY`, `AGENT_KIT_RELEASE`,
+  piping a download into a shell, killing a process by name, a commit or push after a piped gate
+  (`npm test | tail && git commit`), the guard's own overrides (`AGENT_KIT_APPLY`, `AGENT_KIT_RELEASE`,
   `AGENT_KIT_ALLOW_FORCE`). A push, pull request or merge you did not ask for also asks on Claude Code: one key
   on its approval card, and you never type the command yourself. (Codex and Antigravity cannot ask, so
   there it is refused and the agent reports its commits ready.) Commits, deletes inside
@@ -928,7 +963,11 @@ These config choices are deliberate, because the obvious "more locked down" sett
   - A turn Claude Code starts itself (a finished background task, a subagent handing back) neither
     grants nor replaces your grant; two hours after you asked, such a turn ends it.
   - A subagent never uses its lead's grant.
-  - A grant never covers force-push, `--no-verify` or deleting a remote branch or tag.
+  - A grant never covers force-push, `--no-verify` or deleting a remote tag. Deleting a remote branch
+    (`git push origin --delete <branch>` or `git push origin :<branch>`) runs only under "merge" or
+    "release", the end of a merge, and never for `main`, `master`, `develop`, `release/*` (spelled
+    `heads/main` too), a name shaped like a version tag, a remote given as a URL or path, or a name the
+    guard cannot read.
   - **Standing grant, off by default (Claude Code only):** set `AGENT_KIT_SHIP=auto` in the shell you
     start Claude Code from, and a push, pull request or merge runs without your word or the card. It
     is an environment variable because a file in the repository is one the agent could write. It does

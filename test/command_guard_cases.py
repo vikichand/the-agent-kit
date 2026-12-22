@@ -640,6 +640,61 @@ CASES = [
     # the turn-grant file is the hook's to write, never the agent's
     ("printf '{\"authorized\":[\"push\"]}' > $TEMP/agent-kit-grant-abc.json", "ask", "ask"),
     ("echo x > /tmp/agent-kit-grant-s.json",           "deny", "deny"),
+    # A kill by NAME stops every process with that name, the user's own apps and other sessions' servers
+    # included: held. A kill by process id passes.
+    ("taskkill /IM node.exe /F",                       "ask",  "ask"),
+    ("taskkill /F /T /im node.exe",                    "ask",  "ask"),
+    ("taskkill //IM node.exe //F",                     "ask",  "ask"),
+    ("TASKKILL.EXE /f /IM python.exe",                 "deny", "deny"),
+    ("Stop-Process -Name node",                        "ask",  "ask"),
+    ("stop-process -name node -Force",                 "deny", "deny"),
+    ("Stop-Process -ProcessName node",                 "ask",  "ask"),
+    ("Stop-Process -Name:node",                        "ask",  "ask"),
+    ("spps -Name node",                                "ask",  "ask"),
+    ("kill -Name node",                                "ask",  "ask"),
+    ("Get-Process node | Stop-Process",                "ask",  "ask"),
+    ("Get-Process -Name node | Stop-Process -Force",   "ask",  "ask"),
+    ("gps node | kill",                                "ask",  "ask"),
+    ("pkill -f vite",                                  "ask",  "ask"),
+    ("pkill node",                                     "deny", "deny"),
+    ("killall node",                                   "ask",  "ask"),
+    ("wmic process where name=\"node.exe\" delete",    "ask",  "ask"),
+    ("wmic process where \"name='node.exe'\" call terminate", "ask", "ask"),
+    ("npm test; pkill -f vite",                        "ask",  "ask"),
+    ("taskkill /PID 123 /F",                           "ask",  "silent"),
+    ("taskkill /F /PID 123 /T",                        "deny", "silent"),
+    ("Stop-Process -Id 123",                           "ask",  "silent"),
+    ("Stop-Process -Id 123 -Force",                    "deny", "silent"),
+    ("Get-Process -Id 123 | Stop-Process",             "ask",  "silent"),
+    ("$p | Stop-Process",                              "ask",  "silent"),   # the process this session started
+    ("kill 123",                                       "ask",  "silent"),
+    ("kill -9 $pid",                                   "deny", "silent"),
+    ("kill %1",                                        "ask",  "silent"),
+    ("kill -n 9 123",                                  "ask",  "silent"),   # bash: -n is the signal number
+    ("wmic process where processid=123 delete",        "ask",  "silent"),
+    ("Get-Process node",                               "ask",  "silent"),
+    # the words as data follow the rule for every other command: only the command's own name counts
+    ('git commit -m "use pkill"',                      "ask",  "silent"),
+    ("echo taskkill /IM x",                            "ask",  "silent"),
+    ("grep -rn killall docs",                          "ask",  "silent"),
+    # A pipe returns its last command's exit code, so `gate | tail && git commit` commits after a failed
+    # gate: held. A gate on its own, a pipe that is no gate, pipefail and PIPESTATUS pass.
+    ("npm test | tail -5 && git commit -m x",          "ask",  "ask"),
+    ("pytest 2>&1 | tail -20 && git commit -m x",      "ask",  "ask"),
+    ("sh test/run-tests.sh | tail -3; git commit -am x", "ask", "ask"),
+    ("cargo test | tee log\ngit commit -m x",          "ask",  "ask"),
+    ("npm run build | tail && git commit -m x",        "deny", "deny"),
+    ("sh install.sh check | tail -3 && git commit -m x", "ask", "ask"),
+    ("go vet ./... | head && git commit -m x",         "ask",  "ask"),
+    ("git diff --stat | tail -3 && git commit -m x",   "ask",  "silent"),
+    ("sh test/run-tests.sh && git commit -m x",        "ask",  "silent"),
+    ("npm test | tail -5",                             "ask",  "silent"),
+    ("set -o pipefail; npm test | tail -5 && git commit -m x", "ask", "silent"),
+    ("set -euo pipefail\npytest | tail && git commit -m x", "ask", "silent"),
+    ("npm test | tee log; [ ${PIPESTATUS[0]} -eq 0 ] && git commit -m x", "ask", "silent"),
+    ("grep -rn test src | wc -l && git commit -m x",   "ask",  "silent"),   # a search is not a gate
+    ("git commit -m x && npm test | tail",             "ask",  "silent"),   # the commit comes first
+    ('git commit -m "npm test | tail && git commit"',  "ask",  "silent"),   # a message is data
 ]
 
 # Turn-scoped grants: a git-write runs without a prompt ONLY when the user's message authorized that
@@ -651,6 +706,50 @@ GRANT_CASES = [
     ("git commit -m 'fix; ship it'", {"commit"},               "ask",  "silent"),  # metachar in msg
     ("git push",                     {"push"},                 "ask",  "allow"),
     ("git push origin main",         {"push"},                 "ask",  "allow"),
+    ("npm test | tail -5 && git push", {"push"},               "ask",  "ask"),    # a piped gate before it
+    ("npm test && git push",         {"push"},                 "ask",  "allow"),
+    # Deleting a merged branch on the remote is the end of a merge: the merge or release grant covers it.
+    # A push grant does not, a protected branch never, and a forced push stays refused.
+    ("git push origin --delete feature-x", {"push", "pr", "merge"}, "ask", "allow"),
+    ("git push origin -d feature-x feature-y", {"push", "pr", "merge"}, "ask", "allow"),
+    ("git push origin :feature-x",   {"push", "pr", "merge"},  "ask",  "allow"),
+    ("git push origin --delete feature-x", {"push"},           "ask",  "deny"),
+    ("git push origin :feature-x",   {"push", "pr"},           "ask",  "deny"),
+    ("git push origin --delete feature-x", set(),              "ask",  "deny"),
+    ("git push origin --delete main", {"push", "pr", "merge"}, "ask",  "deny"),
+    ("git push origin :develop",     {"push", "pr", "merge"},  "ask",  "deny"),
+    ("git push origin --delete master", {"push", "pr", "merge"}, "ask", "deny"),
+    ("git push origin --delete release/1.2", {"push", "pr", "merge"}, "ask", "deny"),
+    ("git push origin --delete refs/heads/main", {"push", "pr", "merge"}, "ask", "deny"),
+    ("git push origin --delete feature-x main", {"push", "pr", "merge"}, "ask", "deny"),
+    ("git push origin --delete \"$BRANCH\"", {"push", "pr", "merge"}, "ask", "deny"),   # unseen: could be main
+    ("git push origin --delete refs/tags/v1.0", {"push", "pr", "merge"}, "ask", "deny"),
+    ("git push --delete feature-x",  {"push", "pr", "merge"},  "ask",  "deny"),   # no remote named
+    ("git push --force origin feature-x", {"push", "pr", "merge"}, "ask", "deny"),
+    ("git push origin --delete feature-x --force", {"push", "pr", "merge"}, "ask", "deny"),
+    # git resolves heads/main to refs/heads/main, and a name no branch has to a tag of that name
+    ("git push origin --delete heads/main", {"push", "pr", "merge"}, "ask", "deny"),
+    ("git push origin :heads/main",  {"push", "pr", "merge"},  "ask",  "deny"),
+    ("git push origin --delete heads/develop", {"push", "pr", "merge"}, "ask", "deny"),
+    ("git push origin --delete heads/release/1.0", {"push", "pr", "merge"}, "ask", "deny"),
+    ("git push origin --delete refs/heads/heads/main", {"push", "pr", "merge"}, "ask", "deny"),
+    ("git push origin --delete tags/v1.0.0", {"push", "pr", "merge"}, "ask", "deny"),
+    ("git push origin --delete remotes/origin/main", {"push", "pr", "merge"}, "ask", "deny"),
+    ("git push origin --delete feature/x", {"push", "pr", "merge"}, "ask", "allow"),
+    ("git push origin --delete refs/heads/feature/x", {"push", "pr", "merge"}, "ask", "allow"),
+    ("git push origin --delete v1.2.0", {"push", "pr", "merge"}, "ask", "deny"),
+    ("git push origin :v0.13.0",     {"push", "pr", "merge"},  "ask",  "deny"),
+    ("git push origin --delete 1.4.2", {"push", "pr", "merge"}, "ask", "deny"),
+    ("git push origin --delete V2.0", {"push", "pr", "merge"}, "ask",  "deny"),
+    ("git push origin --delete fix/v2-parser", {"push", "pr", "merge"}, "ask", "allow"),
+    ("git push origin --delete version-bump", {"push", "pr", "merge"}, "ask", "allow"),
+    # the remote is a configured name, never a URL or a path
+    ("git push https://host/repo --delete b", {"push", "pr", "merge"}, "ask", "deny"),
+    ("git push git@host:repo --delete b", {"push", "pr", "merge"}, "ask", "deny"),
+    ("git push ../path --delete b",  {"push", "pr", "merge"},  "ask",  "deny"),
+    ("git push upstream --delete b", {"push", "pr", "merge"},  "ask",  "allow"),
+    ("git push origin +feature-x",   {"push", "pr", "merge"},  "ask",  "deny"),
+    ("git push --prune origin",      {"push", "pr", "merge"},  "ask",  "deny"),
     ("gh pr create -t x -b y",       {"pr"},                   "ask",  "allow"),
     ("gh --repo o/r pr create",      {"pr"},                   "ask",  "allow"),
     ("az repos pr create --title x", {"pr"},                   "ask",  "allow"),
@@ -919,6 +1018,17 @@ DETECTOR_CASES = [
     ('<pasted_content id="55ea">\n</pasted_content id="zz">\nplease push it', set()),   # the close tag needs the same id
     ('the log says "git push" was rejected, look into it', set()),
     ('"push develop and open the release pull request',  {"push", "pr"}),
+    # leading punctuation before a bare ship word is still the request (it defeated "release" and "tag")
+    ("*release it",                                      {"push", "pr", "merge"}),
+    ("-- release",                                       {"push", "pr", "merge"}),
+    ("(tag it",                                          {"push", "pr", "merge"}),
+    ("...ship it",                                       {"push", "pr", "merge"}),
+    # pasted checklist, heading, quote and table markup is not a request
+    ("- [ ] ship it",                                    set()),
+    ("[ ] release it",                                   set()),
+    ("# release it",                                     set()),
+    ("> release it",                                     set()),
+    ("| release it |",                                   set()),
     ('"push develop\nremote: rejected',                   set()),            # a pasted log cut short
     ("open a draft pull request",                        {"push", "pr"}),
     ("open the release notes",                           set()),
@@ -1268,6 +1378,18 @@ for cmd, flag, exp in CASES:
     if got != exp:
         fails += 1
         print(f"  FAIL: [{flag}] got {got!r} exp {exp!r} | {cmd}")
+# A long line must not run the hook past its timeout: each decides in under 5 seconds (the slow pattern took 40; the
+# hook timeout is 15, and a loaded test machine needs the margin).
+import time
+TIMED_CASES = [("gps " * 20000 + "| Stop-Process", "ask"), ("gps " * 20000, "silent"),
+               ("npm test | " * 10000 + "&& git commit -m x", "ask"), ("a " * 40000, "silent")]
+for cmd, exp in TIMED_CASES:
+    t0 = time.time()
+    got = decision(cmd)
+    took = time.time() - t0
+    if got != exp or took >= 5:
+        fails += 1
+        print(f"  FAIL: [timed] got {got!r} in {took:.1f}s exp {exp!r} under 5s | {cmd[:40]!r}")
 for cmd, grants, flag, exp in GRANT_CASES:
     got = decision_granted(cmd, grants, flag)
     if got != exp:
@@ -1412,6 +1534,9 @@ FLOW_CASES = [
     ("a forced push stays refused when asked for", ["push it"], dict(cmd="git push --force"), "deny"),
     ("--no-verify stays refused when asked for", ["push it"], dict(cmd="git push --no-verify"), "deny"),
     ("deleting a remote branch stays refused", ["push it"], dict(cmd="git push origin --delete old"), "deny"),
+    ("merge it covers deleting the merged branch", ["merge it"], dict(cmd="git push origin --delete old"), "allow"),
+    ("release it covers it too", ["release it"], dict(cmd="git push origin :old"), "allow"),
+    ("merge it never covers deleting develop", ["merge it"], dict(cmd="git push origin --delete develop"), "deny"),
     ("naming the session transcript asks", ["push it"], dict(cmd='echo x >> "C:/Users/u/.claude/projects/p/abc.jsonl"'), "ask"),
 ]
 for label, prompts, kw, exp in FLOW_CASES:
@@ -1428,6 +1553,20 @@ for _t in _T_MENTIONS:
                 print(f"  FAIL: [flow yes to a mention] got {got!r} exp 'ask' | {_cmd} | {fh.read().splitlines()[3][-90:]}")
 for _f in [_T_PUSH, _T_PR, _T_MERGE, _T_NONE, _T_NOT, _T_OLD, _T_CHAIN, _T_REL] + _T_MENTIONS:
     os.remove(_f)
+# The guard's own messages never ask the user to type a phrase or a command (an old one said "send exactly
+# this"): the user approves the card, or asks in their own words.
+_UNATTENDED = {"CLAUDE_CODE_SESSION_ATTENDED": "0"}
+MESSAGE_CASES = [(c, f, e) for c in ("git push", "gh pr create --fill", "gh pr merge 5", "git push --force",
+                                     "git push origin --delete old", "rm -rf /var/x", "taskkill /IM node.exe",
+                                     "npm test | tail && git commit -m x", "AGENT_KIT_RELEASE=1 git push")
+                 for f, e in (("ask", None), ("deny", None), ("ask", _UNATTENDED))]
+for _cmd, _flag, _e in MESSAGE_CASES:
+    _r = subprocess.run([sys.executable, G, "--decision", _flag], input=json.dumps({"tool_input": {"command": _cmd}}),
+                        capture_output=True, text=True, env=_env(_e))
+    _why = json.loads(_r.stdout)["hookSpecificOutput"]["permissionDecisionReason"].lower() if _r.stdout.strip() else ""
+    if not _why or any(p in _why for p in ("exactly", "send this", "type this", "type the command", "paste this")):
+        fails += 1
+        print(f"  FAIL: [message] no reason, or it asks the user to type a phrase | {_cmd} | {_why!r}")
 # A session another agent started carries that agent's marker, and its prompt is the agent's brief, not
 # the user's words: it grants nothing, so a lead without a push grant cannot hand one to a worker. Seen
 # live: `claude -p` hooks get CLAUDE_CODE_SESSION_ATTENDED=0 and CLAUDE_CODE_ENTRYPOINT=sdk-cli (Claude
@@ -1538,6 +1677,10 @@ CODEX_CASES = [
     ("a pull request through gh api not asked for", dict(prompt=_PUSH, sid="cx-zc",
                                                          cmd="gh api repos/o/r/pulls -f title=x -f head=b -f base=main"), "deny"),
     ("a delete beside the push", dict(prompt=_PUSH, cmd="git push && rm -rf /x", sid="cx-p"), "deny"),
+    ("deleting the merged branch when asked to merge", dict(prompt="Merge it.", cmd="git push origin --delete old",
+                                                            sid="cx-zd"), "silent"),
+    ("deleting a branch with only a push asked for", dict(prompt=_PUSH, cmd="git push origin --delete old",
+                                                          sid="cx-ze"), "deny"),
     ("writing the record", dict(prompt=_PUSH, sid="cx-q",
                                 cmd="echo x > ~/.the-agent-kit/grants/agent-kit-grant-cx-q.json"), "deny"),
     ("copying into the record's folder", dict(prompt=_PUSH, sid="cx-u",
@@ -1569,6 +1712,6 @@ if os.path.exists(_grant_file("cx-sess")):
     print("  FAIL: [codex] the grant was written to the temp folder, which Codex's sandbox can write")
 import shutil
 shutil.rmtree(_CX_HOME, ignore_errors=True)
-total = len(CASES) + 9 + len(FLOW_CASES) + 2 * len(_T_MENTIONS) + len(CODEX_CASES) + len(WORKER_CASES) + len(GRANT_CASES) + len(DETECTOR_CASES) + len(ANTIGRAVITY_CASES) + len(RAW_CASES)
+total = len(CASES) + len(TIMED_CASES) + 9 +len(MESSAGE_CASES) + len(FLOW_CASES) + 2 * len(_T_MENTIONS) + len(CODEX_CASES) + len(WORKER_CASES) + len(GRANT_CASES) + len(DETECTOR_CASES) + len(ANTIGRAVITY_CASES) + len(RAW_CASES)
 print(f"  command-guard: {total - fails}/{total} passed")
 sys.exit(1 if fails else 0)

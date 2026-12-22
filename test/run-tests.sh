@@ -40,6 +40,9 @@ if [ -n "$PY" ]; then
   $PY "$KIT/test/adherence_harness_cases.py" || bad "adherence harness cases (summary, speed panel)"
   $PY "$KIT/test/compaction_cases.py" || bad "compaction harness cases (stream parser, scorer)"
   $PY "$KIT/test/compact_restore_cases.py" || bad "compaction restore hook cases"
+  $PY "$KIT/test/env_repair_cases.py" || bad "shell set-up repair hook cases"
+  $PY "$KIT/test/dispatch_check_cases.py" || bad "subagent dispatch check hook cases"
+  $PY "$KIT/test/turn_end_cases.py" || bad "turn-end leftovers check cases"
 else
   bad "no working python found - command-guard NOT tested (install Python 3)"
 fi
@@ -184,6 +187,34 @@ git add .github/workflows/gate.yml; git commit -qm 'an old repo, committed befor
 mv .git/hooks/pre-commit.off .git/hooks/pre-commit
 printf '      - run: echo more\n' >> .github/workflows/gate.yml; git add .github/workflows/gate.yml
 if git commit -q -m touch 2>/dev/null; then pass "PC-B6 an untouched old continue-on-error does not block"; else bad "PC-B6 an untouched old continue-on-error BLOCKED an unrelated commit"; git reset -q; fi
+# PC-M: unresolved merge conflict markers. A file whose added lines hold both a `<<<<<<<` and a `>>>>>>>`
+# line is blocked; a lone `=======` (a setext underline), markers inside a Markdown code fence and an
+# exempt fixture pass; an old file that already held markers never blocks an unrelated commit. The markers
+# are built at run time so this file never holds one at column one, the same reason the secrets are split.
+L=$(printf '%s' '<<<<<<<'); R=$(printf '%s' '>>>>>>>'); E='======='
+cmk() { printf '%s\n' "$2" > "$1"; git add -- "$1"
+  if git commit -q -m cm 2>.git/cm.err; then r=0; else r=1; git reset -q >/dev/null 2>&1; fi; return $r; }
+cmk src.c "$(printf '%s HEAD\nint a;\n%s\nint b;\n%s feature' "$L" "$E" "$R")" \
+  && bad "PC-M1 a source file with conflict markers was committed" || pass "PC-M1 a source file with conflict markers blocked"
+has 'src.c' "$(cat .git/cm.err)" && has 'conflict' "$(cat .git/cm.err)" \
+  && pass "PC-M1 the message names the file" || bad "PC-M1 the message does not name the file"
+cmk setext.md "$(printf 'Title\n%s\n\nText.' "$E")" \
+  && pass "PC-M2 a lone ======= line passes" || bad "PC-M2 a lone ======= line BLOCKED"
+cmk fence.md "$(printf 'A merge looks like this:\n\n```\n%s HEAD\nours\n%s\ntheirs\n%s topic\n```' "$L" "$E" "$R")" \
+  && pass "PC-M3 markers inside a Markdown code fence pass" || bad "PC-M3 markers inside a Markdown code fence BLOCKED"
+cmk open.md "$(printf '# Notes\n\n%s HEAD\nours\n%s\ntheirs\n%s topic' "$L" "$E" "$R")" \
+  && bad "PC-M4 Markdown with markers outside a fence was committed" || pass "PC-M4 Markdown with markers outside a fence blocked"
+cmk fixture.c "$(printf '// conflict-marker-exempt: merge test fixture\n%s HEAD\n%s\n%s topic' "$L" "$E" "$R")" \
+  && pass "PC-M5 an exempt fixture passes" || bad "PC-M5 an exempt fixture BLOCKED"
+cmk 'my notes.txt' "$(printf '%s HEAD\nours\n%s\ntheirs\n%s topic' "$L" "$E" "$R")" \
+  && bad "PC-M6 a file name with a space and markers was committed" || pass "PC-M6 a file name with a space and markers blocked"
+has 'my notes.txt' "$(cat .git/cm.err)" && pass "PC-M6 the message names the file with a space" || bad "PC-M6 the message does not name the file with a space"
+printf '%s HEAD\nold\n%s\n%s topic\n' "$L" "$E" "$R" > old.c
+mv .git/hooks/pre-commit .git/hooks/pre-commit.off
+git add old.c; git commit -qm 'an old repo, committed with markers' >/dev/null 2>&1
+mv .git/hooks/pre-commit.off .git/hooks/pre-commit
+printf 'more\n' >> clean.txt; git add clean.txt
+if git commit -q -m touch 2>/dev/null; then pass "PC-M7 an untouched old file with markers does not block"; else bad "PC-M7 an untouched old file with markers BLOCKED an unrelated commit"; git reset -q; fi
 cd "$KIT"; rm -rf "$w"
 
 # ---------- pre-push (force / delete / non-ff to a protected branch) ----------
@@ -1172,7 +1203,7 @@ for ev in d['hooks'].values():
 json.dump(d, open(p, 'w', encoding='utf-8'))
 PY
   su 1
-  [ "$(jq_ "$g/.claude/settings.json" "sum('$ng/.the-agent-kit/hooks/' in h['command'] for ev in d['hooks'].values() for b in ev for h in b['hooks'])")" = 7 ] \
+  [ "$(jq_ "$g/.claude/settings.json" "sum('$ng/.the-agent-kit/hooks/' in h['command'] for ev in d['hooks'].values() for b in ev for h in b['hooks'])")" = 10 ] \
     && pass "M4 a kit hook with a Git Bash path (/c/...) is rewritten to the native path" || bad "M4 a hook command uses a shell-only path: $(cat "$g/.claude/settings.json")"
   # The same hook spelled with backslashes (C:\x for C:/x) is the same hook: a working file is not
   # rewritten over spelling. Found on a real machine whose entries were merged by hand.

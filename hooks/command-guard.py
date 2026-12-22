@@ -590,7 +590,9 @@ def _asked_release(text):
                 or re.search(r"(?:^|[.!?,]\s+|\band\b|\bthen\b|\bplease\b|\bnow\b)\s*release\s+" + ver, s)
                 or re.search(r"\b(?:create|cut|do|prepare|publish)\s+(?:all\s+)?(?:the\s+|any\s+|a\s+)?(?:new\s+)?releases?\b" + noun, s)):
             return True
-        return any(bare.fullmatch(c.strip()) for c in re.split(r",|;|\band\b|\bthen\b", s) if c.strip())
+        # Leading punctuation ("*release it", "-- tag it") is markup or a typo, not part of the request. A
+        # checklist box, heading, quote or table cell ("- [ ] ship it") is pasted text, so [ # > | stay.
+        return any(bare.fullmatch(re.sub(r"^[\s*_~.(\"'-]+", "", c.strip())) for c in re.split(r",|;|\band\b|\bthen\b", s) if c.strip())
 
     return _scan(text, r"\b(?:cut|releas\w*|ship|tag|publish)\b", asks)
 
@@ -828,6 +830,90 @@ def pull_request(verb, rest):
     return next((f for f in found if f[1] == "merge"), found[0] if found else None)
 
 
+KILL_HOLD = ("this stops every process with that name, including ones this session did not start (the user's own "
+             "apps, other sessions' servers). Stop the process id you started instead: taskkill /PID, "
+             "Stop-Process -Id or kill with the id.")
+# Get-Process by name piped into Stop-Process: split_ops cuts the pipe, so it is read on the whole line. The
+# segment before the pipe is matched from its start and searched afterwards, so a long line stays linear
+# (a lookahead from every Get-Process took 40 seconds on 80 KB).
+_KILL_PIPE = re.compile(r"(?:^|(?<=[|;&\n]))([^|;&\n]*)(?=\|\s*(?:stop-process|spps|kill)\b)", re.I)
+_GPS = re.compile(r"\b(?:get-process|gps)\b", re.I)
+
+
+def kill_pipe(cmd):
+    for m in _KILL_PIPE.finditer(cmd):
+        hits = list(_GPS.finditer(m.group(1)))
+        if hits and not re.search(r"\s-id\b", m.group(1)[hits[-1].end():], re.I):
+            return True
+    return False
+
+
+def kills_by_name(verb, rest):
+    """A kill that targets a process by name or pattern rather than by id."""
+    low = [a.lower() for a in rest]
+    if verb in ("pkill", "killall"):
+        return True
+    if verb == "taskkill":
+        return any(re.fullmatch(r"[/-]{1,2}im", a) for a in low)   # //IM is /IM as written from Git Bash
+    if verb in ("stop-process", "spps", "kill"):
+        # PowerShell takes any unambiguous prefix (-N, -Na). Bash's kill -n is a signal number, so kill needs -na.
+        least = 3 if verb == "kill" else 2
+        return any(len(n) >= least and ("-name".startswith(n) or "-processname".startswith(n))
+                   for n in (a.split(":")[0] for a in low if a.startswith("-")))
+    if verb == "wmic":
+        line = " ".join(low)
+        return "process" in low and bool(re.search(r"\bname\s*(?:=|like\b)", line)
+                                         and re.search(r"\b(?:delete|terminate)\b", line))
+    return False
+
+
+BRANCH_DELETE_HOLD = ("deleting a remote branch runs only in a turn where the user asked to merge or release. Leave "
+                      "the branch, finish the task, and name it in your report as ready to delete.")
+# The pre-push hook's protected branches, plus develop, the work branch this kit's release flow keeps.
+_PROTECTED = re.compile(r"(?:refs/heads/)?(?:main|master|develop|release/.*|head)", re.I)
+
+
+def deleted_branches(args):
+    """The branches a plain `git push <remote> --delete b ...` or `git push <remote> :b ...` removes, when
+    none is protected and each is a plain name. None when the push does anything else (force, mirror,
+    prune, an update beside the delete) or names a branch the guard cannot read ($B) or must keep."""
+    flags = [a for a in args if a.startswith("-")]
+    ops = [a for a in args if not a.startswith("-")]
+    if len(ops) < 2 or any(f not in ("--delete", "-d", "-q", "--quiet", "-v", "--verbose") for f in flags):
+        return None
+    if "--delete" in flags or "-d" in flags:
+        refs = ops[1:]
+    elif all(r.startswith(":") for r in ops[1:]):
+        refs = [r[1:] for r in ops[1:]]
+    else:
+        return None
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", ops[0]):   # a configured remote, not a URL or a path
+        return None
+    # git resolves heads/main to refs/heads/main, and a name no branch has to a tag (v1.2.0), so only a plain
+    # branch name or refs/heads/<name> counts.
+    names = [r[len("refs/heads/"):] if r.startswith("refs/heads/") else r for r in refs]
+    ok = all(re.fullmatch(r"[A-Za-z0-9._][A-Za-z0-9._/-]*", r) and not _PROTECTED.fullmatch(r)
+             and not r.startswith(("heads/", "tags/", "remotes/", "refs/"))
+             and not re.fullmatch(r"v?\d+(\.\d+)+.*", r, re.I) for r in names)
+    return refs if ok else None
+
+
+def _git_sub(rest):
+    """(subcommand, its arguments) after git's global options."""
+    j = 0
+    while j < len(rest):
+        t = rest[j]
+        if not t.startswith("-"):
+            break
+        if "=" in t:
+            j += 1
+        elif t in GIT_GLOBAL_VALUE:
+            j += 2
+        else:
+            j += 1
+    return (rest[j] if j < len(rest) else ""), rest[j + 1:]
+
+
 def classify(tokens, decision, grants=frozenset()):
     toks = verb_tokens(tokens)
     if not toks:
@@ -836,20 +922,12 @@ def classify(tokens, decision, grants=frozenset()):
     rest = toks[1:]
 
     if verb == "git":
-        j = 0
-        while j < len(rest):
-            t = rest[j]
-            if not t.startswith("-"):
-                break
-            if "=" in t:
-                j += 1
-            elif t in GIT_GLOBAL_VALUE:
-                j += 2
-            else:
-                j += 1
-        sub = rest[j] if j < len(rest) else ""
-        args = rest[j + 1:]
+        sub, args = _git_sub(rest)
         if sub == "push":
+            if deleted_branches(args):
+                if "merge" not in grants:
+                    return "deny", BRANCH_DELETE_HOLD
+                return ("allow", GRANT_OK % "deleting the merged branch") if decision == "ask" else None
             if is_force_push(args):
                 return "deny", FORCE_DENY
             if is_no_verify(flags_only(args, PUSH_VALUE_FLAGS)):
@@ -876,6 +954,9 @@ def classify(tokens, decision, grants=frozenset()):
         if grant in grants:
             return "allow", GRANT_OK % name
         return ("deny", PR_HOLD % name) if HOLD else ("ask", name + _ASK)
+
+    if kills_by_name(verb, rest):
+        return decision, KILL_HOLD
 
     if verb == "rm":
         ftoks = flags_only(rest, ())
@@ -929,13 +1010,13 @@ def strip_message_heredocs(cmd):
     return _MSG_HEREDOC.sub(strip, cmd)
 
 
-def split_ops(cmd):
+def split_ops(cmd, with_ops=False):
     """Split a command line into segments on shell operators (&& || ; | & newline) that sit OUTSIDE
     quotes. Best-effort, like the rest of this file, but quote-aware so a metacharacter INSIDE a
     commit message (`-m "fix; ship"`) no longer chops the command and drops it past classification -
     which mattered less when a settings ask-rule was the commit gate, and matters now that the guard
-    is."""
-    parts, buf, i, n, q = [], [], 0, len(cmd), None
+    is. With `with_ops`, (segment, the operator after it) pairs."""
+    parts, ops, buf, i, n, q = [], [], [], 0, len(cmd), None
     while i < n:
         c = cmd[i]
         if q:
@@ -950,12 +1031,48 @@ def split_ops(cmd):
         if c == "\\" and i + 1 < n:
             buf.append(c); buf.append(cmd[i + 1]); i += 2; continue
         if cmd[i:i + 2] in ("&&", "||"):
-            parts.append("".join(buf)); buf = []; i += 2; continue
+            parts.append("".join(buf)); ops.append(cmd[i:i + 2]); buf = []; i += 2; continue
         if c in ";|&\n\r":
-            parts.append("".join(buf)); buf = []; i += 1; continue
+            parts.append("".join(buf)); ops.append(c); buf = []; i += 1; continue
         buf.append(c); i += 1
     parts.append("".join(buf))
-    return parts
+    return list(zip(parts, ops + [""])) if with_ops else parts
+
+
+PIPE_GATE_HOLD = ("a pipe returns the exit code of its last command, so this commit or push runs even when the "
+                  "gate before it fails. Run the gate on its own, or add `set -o pipefail` first.")
+_GATE = re.compile(r"\b(?:tests?|check|lint|typecheck|tsc|build|pytest|vitest|jest|mocha|make|gradlew?|mvn|"
+                   r"run-tests|clippy)\b|\b(?:npm|pnpm|yarn|bun)\s+run\b|\bgo\s+vet\b", re.I)
+_NOT_GATE = {"git", "grep", "rg", "echo", "printf", "cat", "ls", "find", "head", "tail", "wc"}   # reads that mention a word
+
+
+def piped_gate_then_ship(cmd):
+    """True when a git commit or push follows a pipeline that starts with a gate (`npm test | tail`), with no
+    `set -o pipefail` before it and no ${PIPESTATUS[...]} test anywhere in the line.
+    ponytail: POSIX shells only. PowerShell's pipeline reports success differently and is not read here."""
+    if "PIPESTATUS" in cmd:
+        return False
+    pipefail = pending = False
+    pipeline = []
+    # `2>&1` and `&>` are redirects, not the & operator that would end a pipeline
+    for seg, op in split_ops(re.sub(r"[0-9]*>&[0-9-]*|&>>?", " ", cmd), with_ops=True):
+        try:
+            toks = shlex.split(seg)
+        except ValueError:
+            toks = seg.split()
+        toks = verb_tokens([t for t in toks if t not in SHELL_KEYWORDS])
+        if toks:
+            verb = base(toks[0]).lower()
+            if pending and verb == "git" and _git_sub(toks[1:])[0] in ("commit", "push"):
+                return True
+            pipefail = pipefail or (verb == "set" and "pipefail" in toks)
+            pipeline.append(toks)
+        if op != "|":
+            if len(pipeline) > 1 and not pipefail and base(pipeline[0][0]).lower() not in _NOT_GATE \
+                    and _GATE.search(" ".join(pipeline[0])):
+                pending = True
+            pipeline = []
+    return False
 
 
 OVERRIDE_VAR = re.compile(r"AGENT_KIT_(?:RELEASE|ALLOW_FORCE|APPLY)$")
@@ -1392,7 +1509,9 @@ def main():
             if not dest or not contained(dest[0].rstrip("/\\") + "/x"):   # the folder itself, or inside
                 RELATIVE_OK = False
     rank = {"allow": 0, "ask": 1, "deny": 2}
-    best = None
+    best = (args.decision, KILL_HOLD) if kill_pipe(cmd) else None
+    if not POWERSHELL and piped_gate_then_ship(cmd):
+        best = (args.decision, PIPE_GATE_HOLD)
     for part in split_ops(cmd):
         try:
             words = shlex.split(part)

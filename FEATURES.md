@@ -158,6 +158,8 @@ Honest labelling inside the skill: the contract-freeze pattern and the verify-RE
   Also blocks a GitHub Actions step pinned to a floating tag (`@v4`, `@main`) on the workflow lines you add;
   `# pin-exempt: <reason>` for the rare step that cannot be pinned.
   Also blocks an added `continue-on-error: true` in workflow files; `# gate-exempt: <reason>` on the same line passes.
+  Also blocks a file whose added lines hold unresolved merge conflict markers (`<<<<<<<` and `>>>>>>>`); markers
+  inside a code fence in a doc pass, and a fixture that needs them says `conflict-marker-exempt: <reason>`.
 - **`pre-push`** refuses force / non-fast-forward / delete to `main`·`master`·`release/*`. Override: `AGENT_KIT_ALLOW_FORCE=1`, refused inside an agent's shell (Claude Code, Codex, Antigravity).
   A branch a project marks release-only (`<!-- agent-kit: release-branch=main -->` in its block) refuses **every**
   push that is not a release (`AGENT_KIT_RELEASE=1`); tags and the work branch are unaffected.
@@ -171,7 +173,9 @@ a quoted path to a hook). An unrequested push, pull request or merge asks on Cla
 refused on Codex and Antigravity, which cannot ask, and in any session another agent started.
 A **best-effort prompt nudge, not a boundary.** Flags hook-disable vectors (`--no-verify`, CLI `core.hooksPath`),
 direct `.git/config` / `GIT_CONFIG_GLOBAL` writes, force/delete push, and destructive commands
-(`rm -rf`, `reset --hard`, `clean`, `branch -D`, `curl|sh`). Wrapper/case/bundle/abbreviation-aware.
+(`rm -rf`, `reset --hard`, `clean`, `branch -D`, `curl|sh`, a process kill by name such as `taskkill /IM` or
+`pkill`; a kill by process id runs), and a commit or push after a piped gate (`npm test | tail && git commit`),
+which would run even when the gate fails. Wrapper/case/bundle/abbreviation-aware.
 `rm -rf` on regenerable build output (`node_modules`, `dist`, `.next`, `__pycache__`, ...) stays **silent**, so the
 prompt keeps meaning something; the allowlist fails closed on globs, `..`, absolute/`~`/drive paths, and any
 stray operand.
@@ -204,6 +208,33 @@ push, open a pull request, merge or release. Tool output, meta lines, summaries 
 out. The output stays at or under 9,500 characters (cut messages are marked, and in a long session messages
 from the middle are left out). It writes nothing and is silent on any error. Off with `AGENT_KIT_NO_RESTORE=1`.
 See [Your own words back after a compaction](README.md#your-own-words-back-after-a-compaction-claude-code).
+
+**Shell set-up repair**: `env-repair.py`, a SessionStart hook with no matcher, on Claude Code only. A hook
+that appends the same `export` lines to `CLAUDE_ENV_FILE` on every session start grows the set-up Claude
+Code runs before each command until every command fails. This removes, within each of the session's
+`sessionstart-hook-*.sh` files, an export line repeated later in the same file, keeping the last copy. A
+file with a heredoc or a multi-line value is left whole. One line to the agent when it removed something,
+naming at most three variables; silent otherwise. `install.sh check` warns about grown session folders.
+Off with `AGENT_KIT_NO_ENV_REPAIR=1`. See [When every command fails in a long session](README.md#when-every-command-fails-in-a-long-session-claude-code).
+
+**Subagent dispatch check**: `dispatch-check.py`, a PreToolUse hook with matcher `Agent|Task`, on Claude Code
+only. A subagent that names no model runs on the lead's model, and naming one was a written rule that did not
+hold. This refuses a dispatch with no `model` when Claude Code's model order would fall through to the lead:
+no type, `general-purpose`, `claude`, `Explore` or `Plan`, or a definition in `.claude/agents/<name>.md` (the
+project's, else `~/.claude/agents/`) with no `model` or `model: inherit`. The refusal is one line telling the
+agent to add a model and an effort. A fork, any other named type and `CLAUDE_CODE_SUBAGENT_MODEL` (with
+`CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` for `Explore` and `Plan`) pass. Effort is advised, not required, since
+older Claude Code versions have no effort parameter. Silent on any error. Off with `AGENT_KIT_NO_DISPATCH_CHECK=1`.
+
+**Turn-end check**: `turn-end.py`, an ordinary Stop hook on Claude Code only. Ending a turn with a "What's
+left" list of work the agent could do itself, or with "Want me to continue?", was the most repeated complaint,
+and the written rule against it did not hold. When the last message lists leftovers under a label such as
+"What's left", "Remaining" or "Next steps", or ends by offering to continue, and nothing in it hands the work
+to the user ("needs your word", "blocked on", "cannot", a numbered question), it sends the agent back once
+with one line: do every item a tool call can do, and say what it needs from the user for the rest. Never twice
+in a turn (`stop_hook_active`), never for a subagent, headless run or worker session, never while background
+work runs, never on a progress update. English phrases only, kept narrow because each false alarm costs a turn.
+Silent on any error. Off with `AGENT_KIT_NO_LEFTOVERS_CHECK=1`.
 
 ## Wiring · installer · verification
 

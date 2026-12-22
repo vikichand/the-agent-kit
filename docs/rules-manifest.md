@@ -80,8 +80,8 @@ means no case covers the rule yet.
 ## Changed in 0.6.0 (2026-10-23, each its own commit on develop, measured in eval window 2)
 
 Sources: Anthropic's prompting guides for Opus 5.5, Opus 5, Sonnet 5.5 and Fable 5.1, Claude Code's memory
-and best-practices pages, OpenAI's GPT-6 Astra guide and "Rethinking skills and prompts", and the 2026
-studies in `docs/0.6.0-plan.md` (private). Every wording below is the vendor's measured one where it had one.
+and best-practices pages, OpenAI's GPT-6 Astra guide and "Rethinking skills and prompts", and 2026
+studies of instruction files. Every wording below is the vendor's measured one where it had one.
 
 | Id | Change | Why | Case |
 |---|---|---|---|
